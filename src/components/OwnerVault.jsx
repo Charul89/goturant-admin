@@ -611,31 +611,42 @@ export function OwnerVault({
           <div className="grid-2">
             <div>
               <label style={{ fontSize: 11, fontWeight: 700 }}>
-                Mappls Client ID {statusTag(secretStatus?.mappls_client_id)}
+                Mappls Static Key (Cloud Console — Recommended) {statusTag(secretStatus?.mappls_static_key)}
+              </label>
+              <input
+                type="password"
+                className="input"
+                placeholder="Paste Mappls Static Key (XXXX-XXXX-XXXX-XXXX)..."
+                value={secretInputs.mappls_static_key || ''}
+                onChange={(e) => updateSecret('mappls_static_key', e.target.value)}
+              />
+              <div style={{ height: 8 }} />
+              <label style={{ fontSize: 11, fontWeight: 700 }}>
+                Mappls OAuth Client ID (Optional) {statusTag(secretStatus?.mappls_client_id)}
               </label>
               <input
                 className="input"
-                placeholder="Paste Mappls OAuth Client ID..."
+                placeholder="Optional OAuth Client ID..."
                 value={secretInputs.mappls_client_id || ''}
                 onChange={(e) => updateSecret('mappls_client_id', e.target.value)}
               />
               <div style={{ height: 8 }} />
               <label style={{ fontSize: 11, fontWeight: 700 }}>
-                Mappls Client Secret {statusTag(secretStatus?.mappls_client_secret)}
+                Mappls OAuth Client Secret (Optional) {statusTag(secretStatus?.mappls_client_secret)}
               </label>
               <input
                 type="password"
                 className="input"
-                placeholder="Paste Mappls OAuth Client Secret..."
+                placeholder="Optional OAuth Client Secret..."
                 value={secretInputs.mappls_client_secret || ''}
                 onChange={(e) => updateSecret('mappls_client_secret', e.target.value)}
               />
             </div>
             <div>
-              <label style={{ fontSize: 11, fontWeight: 700 }}>Mappls REST / Static Key (Optional)</label>
+              <label style={{ fontSize: 11, fontWeight: 700 }}>Mappls Fallback REST Key (Public / Optional)</label>
               <input
                 className="input"
-                placeholder="Optional REST key..."
+                placeholder="Leave blank if using Static Key Vault above..."
                 value={settingsForm.mappls_rest_key || ''}
                 onChange={(e) => updateField('mappls_rest_key', e.target.value)}
               />
