@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BadgeCheck,
@@ -92,6 +92,11 @@ export default function App() {
   const [localPlaces, setLocalPlaces] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [settingsForm, setSettingsForm] = useState({ company_name: 'GoTurant' });
+  const settingsDirtyRef = useRef(false);
+  const handleSettingsChange = useCallback((updater) => {
+    settingsDirtyRef.current = true;
+    setSettingsForm(updater);
+  }, []);
 
   const [newPromoCode, setNewPromoCode] = useState('');
   const [newPromoDiscount, setNewPromoDiscount] = useState(15);
@@ -156,17 +161,23 @@ export default function App() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      setSession(nextSession);
+      setSession((prev) => {
+        if (!nextSession) return null;
+        if (prev?.user?.id === nextSession.user?.id && event === 'TOKEN_REFRESHED') return prev;
+        return nextSession;
+      });
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
       }
-      if (nextSession) resolveAdminTier(nextSession);
+      if (nextSession && event !== 'TOKEN_REFRESHED') resolveAdminTier(nextSession);
     });
     return () => subscription.unsubscribe();
   }, [supabase, resolveAdminTier]);
 
-  const loadAllData = useCallback(async () => {
-    if (!supabase || !session) return;
+  const sessionUserId = session?.user?.id || '';
+
+  const loadAllData = useCallback(async (forceResetSettings = false) => {
+    if (!supabase || !sessionUserId) return;
     setLoadingData(true);
     try {
       const [
@@ -229,7 +240,10 @@ export default function App() {
       if (promoRes.data) setPromos(promoRes.data);
       if (placesRes.data) setLocalPlaces(placesRes.data);
       if (ticketsRes.data) setTickets(ticketsRes.data);
-      if (settingsRes.data) setSettingsForm(settingsRes.data);
+      if (settingsRes.data && (!settingsDirtyRef.current || forceResetSettings)) {
+        setSettingsForm(settingsRes.data);
+        settingsDirtyRef.current = false;
+      }
       if (bcRes.data) setBroadcasts(bcRes.data);
 
       try {
@@ -243,26 +257,26 @@ export default function App() {
     } finally {
       setLoadingData(false);
     }
-  }, [supabase, session]);
+  }, [supabase, sessionUserId]);
 
   useEffect(() => {
-    if (!supabase || !session) return;
-    loadAllData();
+    if (!supabase || !sessionUserId) return;
+    loadAllData(false);
 
     const channel = supabase
       .channel('admin-realtime-v6')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rides' }, loadAllData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'captains' }, loadAllData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sos_alerts' }, loadAllData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_requests' }, loadAllData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_change_requests' }, loadAllData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_topup_requests' }, loadAllData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rides' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'captains' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sos_alerts' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_requests' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_change_requests' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_topup_requests' }, () => loadAllData(false))
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [supabase, session, loadAllData]);
+  }, [supabase, sessionUserId, loadAllData]);
 
   const handleSaveSupabaseConfig = (e) => {
     e.preventDefault();
@@ -503,14 +517,35 @@ export default function App() {
       setBannerMsg('Owner access required.');
       return;
     }
-    const { error } = await supabase.from('app_settings').upsert({
+    const cleanPayload = {
       id: 1,
       ...settingsForm,
+      min_captain_wallet: Number(settingsForm.min_captain_wallet) || 100,
+      referral_required_rides: Math.max(1, Number(settingsForm.referral_required_rides) || 1),
+      referral_bonus_amount: Number(settingsForm.referral_bonus_amount) || 0,
+      captain_referral_bonus: Number(settingsForm.captain_referral_bonus) || 0,
+      max_surge_multiplier: Math.max(1, Number(settingsForm.max_surge_multiplier) || 1),
+      surge_demand_threshold: Math.max(1, Number(settingsForm.surge_demand_threshold) || 3),
+      passenger_latest_version: String(settingsForm.passenger_latest_version || '2.0.3').trim(),
+      passenger_min_version_code: Math.max(1, Number(settingsForm.passenger_min_version_code) || 5),
+      passenger_apk_url: String(settingsForm.passenger_apk_url || '').trim(),
+      captain_latest_version: String(settingsForm.captain_latest_version || '2.0.3').trim(),
+      captain_min_version_code: Math.max(1, Number(settingsForm.captain_min_version_code) || 5),
+      captain_apk_url: String(settingsForm.captain_apk_url || '').trim(),
       updated_at: new Date().toISOString(),
-    });
+    };
+    const { data: savedRow, error } = await supabase
+      .from('app_settings')
+      .upsert(cleanPayload)
+      .select('*')
+      .single();
     if (error) {
-      setBannerMsg(error.message);
+      setBannerMsg(`Save failed: ${error.message}`);
       return;
+    }
+    if (savedRow) {
+      settingsDirtyRef.current = false;
+      setSettingsForm(savedRow);
     }
     let secretNote = '';
     if (Object.values(secretInputs).some((v) => typeof v === 'string' && v.trim() !== '')) {
@@ -524,8 +559,10 @@ export default function App() {
         secretNote = ' + Encrypted Gateway & Mappls Secrets Vaulted!';
       }
     }
-    setBannerMsg(`All Owner Settings saved live${secretNote}`);
-    loadAllData();
+    setBannerMsg(
+      `All Owner Settings saved live (Passenger v${savedRow?.passenger_latest_version || cleanPayload.passenger_latest_version}+${savedRow?.passenger_min_version_code || cleanPayload.passenger_min_version_code}, Captain v${savedRow?.captain_latest_version || cleanPayload.captain_latest_version}+${savedRow?.captain_min_version_code || cleanPayload.captain_min_version_code})${secretNote}`
+    );
+    loadAllData(true);
   };
 
   const handleSendBroadcast = async (e) => {
@@ -1845,7 +1882,7 @@ export default function App() {
             newPromoMax={newPromoMax}
             setNewPromoMax={setNewPromoMax}
             settingsForm={settingsForm}
-            setSettingsForm={setSettingsForm}
+            setSettingsForm={handleSettingsChange}
             saveOwnerSettings={saveOwnerSettings}
             secretStatus={secretStatus}
             secretInputs={secretInputs}

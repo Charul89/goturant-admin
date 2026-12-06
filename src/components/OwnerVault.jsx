@@ -708,15 +708,38 @@ export function OwnerVault({
             </div>
 
             <div>
-              <h3 style={{ marginBottom: 10, fontSize: 16 }}>
-                <Smartphone size={16} /> In-App OTA Self-Update Control (1–100% Downloader)
-              </h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 16 }}>
+                  <Smartphone size={16} /> In-App OTA Self-Update Control (1–100% Downloader)
+                </h3>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ fontSize: 11, padding: '5px 10px' }}
+                  onClick={() =>
+                    setSettingsForm((prev) => ({
+                      ...prev,
+                      passenger_latest_version: '2.0.3',
+                      passenger_min_version_code: 5,
+                      passenger_apk_url:
+                        'https://github.com/Charul89/goturant-passenger/releases/download/v2.0.3/goturant-passenger-2.0.3.apk',
+                      captain_latest_version: '2.0.3',
+                      captain_min_version_code: 5,
+                      captain_apk_url:
+                        'https://github.com/Charul89/goturant-captain/releases/download/v2.0.3/goturant-captain-2.0.3.apk',
+                    }))
+                  }
+                >
+                  Fill V7 APK Links (2.0.3+5)
+                </button>
+              </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <div style={{ flex: 1 }}>
                   <label style={{ fontSize: 11, fontWeight: 700 }}>Passenger Latest Version</label>
                   <input
                     className="input"
-                    value={settingsForm.passenger_latest_version || '2.0.3'}
+                    placeholder="2.0.3"
+                    value={settingsForm.passenger_latest_version ?? ''}
                     onChange={(e) => updateField('passenger_latest_version', e.target.value)}
                   />
                 </div>
@@ -725,8 +748,11 @@ export function OwnerVault({
                   <input
                     type="number"
                     className="input"
-                    value={settingsForm.passenger_min_version_code ?? 4}
-                    onChange={(e) => updateField('passenger_min_version_code', Number(e.target.value) || 4)}
+                    placeholder="5"
+                    value={settingsForm.passenger_min_version_code ?? ''}
+                    onChange={(e) =>
+                      updateField('passenger_min_version_code', e.target.value === '' ? '' : Number(e.target.value))
+                    }
                   />
                 </div>
               </div>
@@ -734,15 +760,15 @@ export function OwnerVault({
               <label style={{ fontSize: 11, fontWeight: 700 }}>Passenger Direct APK Download URL (.apk)</label>
               <input
                 className="input"
-                placeholder="https://goturant.dpdns.org/goturant-passenger.apk"
-                value={settingsForm.passenger_apk_url || ''}
+                placeholder="https://github.com/Charul89/goturant-passenger/releases/download/v2.0.3/goturant-passenger-2.0.3.apk"
+                value={settingsForm.passenger_apk_url ?? ''}
                 onChange={(e) => updateField('passenger_apk_url', e.target.value)}
               />
               <div style={{ height: 8 }} />
               <label style={{ fontSize: 11, fontWeight: 700 }}>Passenger Release Notes (What's New)</label>
               <input
                 className="input"
-                value={settingsForm.passenger_release_notes || ''}
+                value={settingsForm.passenger_release_notes ?? ''}
                 onChange={(e) => updateField('passenger_release_notes', e.target.value)}
               />
               <div style={{ height: 10 }} />
@@ -751,7 +777,8 @@ export function OwnerVault({
                   <label style={{ fontSize: 11, fontWeight: 700 }}>Captain Latest Version</label>
                   <input
                     className="input"
-                    value={settingsForm.captain_latest_version || '2.0.3'}
+                    placeholder="2.0.3"
+                    value={settingsForm.captain_latest_version ?? ''}
                     onChange={(e) => updateField('captain_latest_version', e.target.value)}
                   />
                 </div>
@@ -760,8 +787,11 @@ export function OwnerVault({
                   <input
                     type="number"
                     className="input"
-                    value={settingsForm.captain_min_version_code ?? 4}
-                    onChange={(e) => updateField('captain_min_version_code', Number(e.target.value) || 4)}
+                    placeholder="5"
+                    value={settingsForm.captain_min_version_code ?? ''}
+                    onChange={(e) =>
+                      updateField('captain_min_version_code', e.target.value === '' ? '' : Number(e.target.value))
+                    }
                   />
                 </div>
               </div>
@@ -769,14 +799,15 @@ export function OwnerVault({
               <label style={{ fontSize: 11, fontWeight: 700 }}>Captain Direct APK Download URL (.apk)</label>
               <input
                 className="input"
-                value={settingsForm.captain_apk_url || ''}
+                placeholder="https://github.com/Charul89/goturant-captain/releases/download/v2.0.3/goturant-captain-2.0.3.apk"
+                value={settingsForm.captain_apk_url ?? ''}
                 onChange={(e) => updateField('captain_apk_url', e.target.value)}
               />
               <div style={{ height: 8 }} />
               <label style={{ fontSize: 11, fontWeight: 700 }}>Captain Release Notes</label>
               <input
                 className="input"
-                value={settingsForm.captain_release_notes || ''}
+                value={settingsForm.captain_release_notes ?? ''}
                 onChange={(e) => updateField('captain_release_notes', e.target.value)}
               />
             </div>
