@@ -1003,7 +1003,7 @@ export default function App() {
             <MapPin size={15} /> Places ({localPlaces.length})
           </button>
           <button className={`tab-btn ${tab === 'support' ? 'active' : ''}`} onClick={() => setTab('support')}>
-            <LifeBuoy size={15} /> Support ({tickets.filter((t) => t.status === 'open').length})
+            <LifeBuoy size={15} /> Support &amp; Feedback ({tickets.filter((t) => t.status === 'open').length})
           </button>
           {adminTier === 'owner' && (
             <button className={`tab-btn ${tab === 'owner_vault' ? 'active' : ''}`} onClick={() => setTab('owner_vault')}>
@@ -1836,32 +1836,40 @@ export default function App() {
           </div>
         )}
 
-        {/* 10. SUPPORT TICKETS */}
+        {/* 10. SUPPORT TICKETS & CUSTOMER/CAPTAIN FEEDBACK */}
         {tab === 'support' && (
           <div className="card">
-            <h3 style={{ marginBottom: 10, fontSize: 16 }}>Support Tickets</h3>
-            <SearchBar value={supportSearch} onChange={setSupportSearch} placeholder="Search ticket topic or phone..." />
+            <h3 style={{ marginBottom: 10, fontSize: 16 }}>Support Tickets &amp; App Feedback</h3>
+            <SearchBar value={supportSearch} onChange={setSupportSearch} placeholder="Search ticket topic, feedback or phone..." />
             {tickets
               .filter((t) => {
                 const q = supportSearch.trim().toLowerCase();
                 if (!q) return true;
-                return (t.user_phone || '').toLowerCase().includes(q) || (t.topic || '').toLowerCase().includes(q);
+                return (
+                  (t.user_phone || '').toLowerCase().includes(q) ||
+                  (t.topic || '').toLowerCase().includes(q) ||
+                  (t.description || '').toLowerCase().includes(q)
+                );
               })
-              .map((t) => (
-                <div key={t.id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <div>
-                    <strong>{t.topic}</strong> — {t.user_phone} ({t.user_role})
-                    <div style={{ fontSize: 13, marginTop: 4 }}>{t.description}</div>
-                    {t.admin_note && <div style={{ fontSize: 12, color: '#16a34a', marginTop: 4 }}>Note: {t.admin_note}</div>}
+              .map((t) => {
+                const isFeedback = (t.topic || '').toLowerCase().includes('feedback');
+                return (
+                  <div key={t.id} style={{ border: isFeedback ? '1px solid #facc15' : '1px solid #e5e7eb', background: isFeedback ? '#fefce8' : '#fff', borderRadius: 12, padding: 12, marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <div>
+                      <strong>{t.topic}</strong> — {t.user_phone} ({t.user_role})
+                      <div style={{ fontSize: 13, marginTop: 4 }}>{t.description}</div>
+                      {t.admin_note && <div style={{ fontSize: 12, color: '#16a34a', marginTop: 4 }}>Note: {t.admin_note}</div>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      {isFeedback && <span className="badge badge-yellow">Feedback</span>}
+                      <span className={`badge ${t.status === 'resolved' ? 'badge-green' : 'badge-yellow'}`}>{t.status}</span>
+                      {t.status === 'open' && (
+                        <button className="btn btn-green" onClick={() => resolveTicket(t.id)}>Resolve</button>
+                      )}
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span className={`badge ${t.status === 'resolved' ? 'badge-green' : 'badge-yellow'}`}>{t.status}</span>
-                    {t.status === 'open' && (
-                      <button className="btn btn-green" onClick={() => resolveTicket(t.id)}>Resolve</button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
           </div>
         )}
 
