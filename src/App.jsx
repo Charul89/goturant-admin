@@ -17,6 +17,7 @@ import {
   MapPin,
   Package,
   Phone,
+  Receipt,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -71,6 +72,8 @@ export default function App() {
   const [kycFilter, setKycFilter] = useState('all');
   const [vcSearch, setVcSearch] = useState('');
   const [paySearch, setPaySearch] = useState('');
+  const [ledgerSearch, setLedgerSearch] = useState('');
+  const [ledgerFilter, setLedgerFilter] = useState('all');
   const [inactiveSearch, setInactiveSearch] = useState('');
   const [inactiveHours, setInactiveHours] = useState(48); // 24 | 48 | 168 | 720
   const [incompleteSearch, setIncompleteSearch] = useState('');
@@ -91,6 +94,7 @@ export default function App() {
   const [promos, setPromos] = useState([]);
   const [localPlaces, setLocalPlaces] = useState([]);
   const [tickets, setTickets] = useState([]);
+  const [walletLedger, setWalletLedger] = useState([]);
   const [settingsForm, setSettingsForm] = useState({ company_name: 'GoTurant' });
   const settingsDirtyRef = useRef(false);
   const handleSettingsChange = useCallback((updater) => {
@@ -194,6 +198,7 @@ export default function App() {
         placesRes,
         ticketsRes,
         bcRes,
+        ledgerRes,
       ] = await Promise.all([
         supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(500),
         supabase
@@ -227,6 +232,11 @@ export default function App() {
         supabase.from('local_places').select('*').order('created_at', { ascending: false }),
         supabase.from('support_tickets').select('*').order('created_at', { ascending: false }),
         supabase.from('broadcast_notifications').select('*').order('created_at', { ascending: false }).limit(50),
+        supabase
+          .from('captain_wallet_transactions')
+          .select('*, captains:captain_id(captain_code, vehicle_category, profiles:profile_id(full_name, phone))')
+          .order('created_at', { ascending: false })
+          .limit(300),
       ]);
 
       if (profRes.data) setProfiles(profRes.data);
@@ -245,6 +255,7 @@ export default function App() {
         settingsDirtyRef.current = false;
       }
       if (bcRes.data) setBroadcasts(bcRes.data);
+      if (ledgerRes.data) setWalletLedger(ledgerRes.data);
 
       try {
         const secRes = await supabase.functions.invoke('owner-secrets', {
@@ -271,6 +282,7 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_requests' }, () => loadAllData(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_change_requests' }, () => loadAllData(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_topup_requests' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'captain_wallet_transactions' }, () => loadAllData(false))
       .subscribe();
 
     return () => {
@@ -520,7 +532,12 @@ export default function App() {
     const cleanPayload = {
       id: 1,
       ...settingsForm,
-      min_captain_wallet: Number(settingsForm.min_captain_wallet) || 100,
+      min_captain_wallet: Number.isFinite(Number(settingsForm.min_captain_wallet))
+        ? Math.max(0, Number(settingsForm.min_captain_wallet))
+        : 0,
+      captain_credit_limit: Number.isFinite(Number(settingsForm.captain_credit_limit))
+        ? Math.max(0, Number(settingsForm.captain_credit_limit))
+        : 200,
       referral_required_rides: Math.max(1, Number(settingsForm.referral_required_rides) || 1),
       referral_bonus_amount: Number(settingsForm.referral_bonus_amount) || 0,
       captain_referral_bonus: Number(settingsForm.captain_referral_bonus) || 0,
@@ -981,6 +998,9 @@ export default function App() {
           <button className={`tab-btn ${tab === 'payments' ? 'active' : ''}`} onClick={() => setTab('payments')}>
             <Wallet size={15} /> Payments &amp; Payouts ({pendingPayments})
           </button>
+          <button className={`tab-btn ${tab === 'wallet_ledger' ? 'active' : ''}`} onClick={() => setTab('wallet_ledger')}>
+            <Receipt size={15} /> Commission &amp; Wallet Ledger ({walletLedger.length})
+          </button>
           <button className={`tab-btn ${tab === 'parcels' ? 'active' : ''}`} onClick={() => setTab('parcels')}>
             <Package size={15} /> Parcels ({parcelOrders.length}) &amp; Scheduled ({scheduledRides.length})
           </button>
@@ -1391,6 +1411,141 @@ export default function App() {
             </div>
           </>
         )}
+
+        {/* 4B. DEDICATED COMMISSION & CAPTAIN WALLET LEDGER */}
+        {tab === 'wallet_ledger' && (() => {
+          const creditLimitVal = Number(settingsForm.captain_credit_limit ?? 200);
+          const negCaptains = captains.filter((c) => Number(c.prepaid_wallet ?? 0) < 0);
+          const overLimitCaptains = captains.filter((c) => Number(c.prepaid_wallet ?? 0) < -creditLimitVal);
+          const totalCommissionDeducted = walletLedger
+            .filter((x) => x.category === 'ride_commission')
+            .reduce((s, x) => s + Number(x.amount || 0), 0);
+          const totalRecharges = walletLedger
+            .filter((x) => x.category === 'wallet_recharge')
+            .reduce((s, x) => s + Number(x.amount || 0), 0);
+          const filteredLedger = walletLedger.filter((x) => {
+            if (ledgerFilter !== 'all' && x.category !== ledgerFilter) return false;
+            const q = ledgerSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              (x.captains?.captain_code || '').toLowerCase().includes(q) ||
+              (x.captains?.profiles?.full_name || '').toLowerCase().includes(q) ||
+              (x.captains?.profiles?.phone || '').toLowerCase().includes(q) ||
+              (x.title || '').toLowerCase().includes(q) ||
+              (x.reason || '').toLowerCase().includes(q)
+            );
+          });
+          return (
+            <>
+              <div className="grid-4">
+                <div className="card">
+                  <div style={{ fontSize: 12, color: '#6b7280', fontWeight: 700 }}>Commission Deducted (Ledger)</div>
+                  <div className="kpi-value" style={{ color: '#dc2626' }}>₹{totalCommissionDeducted}</div>
+                </div>
+                <div className="card">
+                  <div style={{ fontSize: 12, color: '#6b7280', fontWeight: 700 }}>Captain Recharges</div>
+                  <div className="kpi-value" style={{ color: '#16a34a' }}>₹{totalRecharges}</div>
+                </div>
+                <div className="card">
+                  <div style={{ fontSize: 12, color: '#6b7280', fontWeight: 700 }}>Negative Balance Captains</div>
+                  <div className="kpi-value" style={{ color: '#d97706' }}>{negCaptains.length}</div>
+                </div>
+                <div className="card">
+                  <div style={{ fontSize: 12, color: '#6b7280', fontWeight: 700 }}>Blocked Over Credit Limit (-₹{creditLimitVal})</div>
+                  <div className="kpi-value" style={{ color: '#dc2626' }}>{overLimitCaptains.length}</div>
+                </div>
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginBottom: 8, fontSize: 16 }}>
+                  <Receipt size={16} /> Commission &amp; Wallet Ledger ({filteredLedger.length})
+                </h3>
+                <SearchBar
+                  value={ledgerSearch}
+                  onChange={setLedgerSearch}
+                  placeholder="Search Captain ID (GT-...), name, phone, Ride code, or deduction reason..."
+                />
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+                  {[
+                    ['all', 'All'],
+                    ['ride_commission', 'Cash Commission'],
+                    ['online_ride_credit', 'Online Credits'],
+                    ['pass_waiver', '0% Pass Waivers'],
+                    ['daily_pass', 'Daily Pass'],
+                    ['wallet_recharge', 'Wallet Recharges'],
+                    ['payout_withdrawal', 'Payouts'],
+                    ['payout_refund', 'Payout Refunds'],
+                    ['referral_bonus', 'Referrals'],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`btn ${ledgerFilter === key ? 'btn-dark' : 'btn-outline'}`}
+                      onClick={() => setLedgerFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredLedger.length === 0 ? (
+                  <p style={{ color: '#6b7280', fontSize: 13 }}>No matching Captain wallet ledger entries found.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Date &amp; Time</th>
+                          <th>Captain</th>
+                          <th>Category</th>
+                          <th>Title &amp; Exact Reason</th>
+                          <th>Delta</th>
+                          <th>Balance After</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredLedger.map((entry) => {
+                          const isCredit = entry.tx_type === 'credit';
+                          const amt = Number(entry.amount || 0);
+                          const bal = Number(entry.balance_after || 0);
+                          return (
+                            <tr key={entry.id}>
+                              <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
+                                {entry.created_at ? new Date(entry.created_at).toLocaleString() : '—'}
+                              </td>
+                              <td>
+                                <span className="badge badge-yellow">{entry.captains?.captain_code || 'CAP'}</span>{' '}
+                                <strong>{entry.captains?.profiles?.full_name || 'Captain'}</strong>
+                                <div style={{ fontSize: 11, color: '#6b7280' }}>
+                                  {entry.captains?.profiles?.phone || ''}
+                                </div>
+                              </td>
+                              <td>
+                                <span className={`badge ${isCredit ? 'badge-green' : amt === 0 ? 'badge-yellow' : 'badge-red'}`}>
+                                  {String(entry.category || entry.tx_type || '').replace(/_/g, ' ').toUpperCase()}
+                                </span>
+                              </td>
+                              <td style={{ maxWidth: 360 }}>
+                                <strong style={{ fontSize: 13 }}>{entry.title}</strong>
+                                <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>{entry.reason}</div>
+                              </td>
+                              <td style={{ fontWeight: 900, whiteSpace: 'nowrap', color: amt === 0 ? '#6b7280' : isCredit ? '#16a34a' : '#dc2626' }}>
+                                {amt === 0 ? '₹0 (Pass)' : `${isCredit ? '+' : '-'}₹${amt}`}
+                              </td>
+                              <td style={{ fontWeight: 800, whiteSpace: 'nowrap', color: bal < 0 ? '#dc2626' : '#111827' }}>
+                                {bal < 0 ? `-₹${Math.abs(bal)}` : `₹${bal}`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          );
+        })()}
 
         {/* 5. INACTIVE CAPTAINS (24h / 2 Days / 1 Week / 1 Month) */}
         {tab === 'inactive' && (

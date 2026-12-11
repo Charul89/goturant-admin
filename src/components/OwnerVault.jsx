@@ -430,12 +430,26 @@ export function OwnerVault({
                 onChange={(e) => updateField('company_upi_id', e.target.value)}
               />
               <div style={{ height: 8 }} />
-              <label style={{ fontSize: 12, fontWeight: 700 }}>Captain Minimum Wallet Maintenance Lock (₹)</label>
+              <label style={{ fontSize: 12, fontWeight: 700 }}>Captain Negative Credit Limit (-₹)</label>
               <input
                 type="number"
                 className="input"
-                value={settingsForm.min_captain_wallet ?? 100}
-                onChange={(e) => updateField('min_captain_wallet', Number(e.target.value) || 0)}
+                min="0"
+                value={settingsForm.captain_credit_limit ?? 200}
+                onChange={(e) => updateField('captain_credit_limit', Math.max(0, Number(e.target.value) || 0))}
+              />
+              <small style={{ color: '#6b7280', fontSize: 11 }}>
+                Captains can go ON DUTY from ₹0 down to -₹{settingsForm.captain_credit_limit ?? 200} (blocked past limit until recharged).
+              </small>
+
+              <div style={{ height: 8 }} />
+              <label style={{ fontSize: 12, fontWeight: 700 }}>Captain Withdrawal Reserve Lock (₹)</label>
+              <input
+                type="number"
+                className="input"
+                min="0"
+                value={settingsForm.min_captain_wallet ?? 0}
+                onChange={(e) => updateField('min_captain_wallet', Math.max(0, Number(e.target.value) || 0))}
               />
               <div style={{ height: 8 }} />
               <label style={{ fontSize: 12, fontWeight: 700 }}>Company Bank Account Holder</label>
