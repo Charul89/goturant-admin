@@ -497,6 +497,7 @@ export function OwnerVault({
                 <option value="manual">Manual / Gateway KYC Pending (Temporary Mode)</option>
                 <option value="cashfree">Cashfree (Payment Gateway + Cashfree Payouts V2)</option>
                 <option value="razorpay">Razorpay (Payment Links + RazorpayX Payouts)</option>
+                <option value="payu">PayU (Payment Gateway + Payment Links)</option>
               </select>
             </div>
             <div>
@@ -615,6 +616,80 @@ export function OwnerVault({
                 value={secretInputs.razorpayx_account_number || ''}
                 onChange={(e) => updateSecret('razorpayx_account_number', e.target.value)}
               />
+            </div>
+          </div>
+
+          <div className="card" style={{ marginTop: 12, marginBottom: 0, background: '#fafafa' }}>
+            <strong style={{ fontSize: 14 }}>PayU India Credentials (Hosted Checkout + Payment Links)</strong>
+            <div style={{ fontSize: 11, color: '#4b5563', marginTop: 4, marginBottom: 8 }}>
+              Enter your PayU <strong>Merchant Key &amp; Salt</strong> (works with Hosted Checkout + instant Verify API). Optionally also paste <strong>MID + Client ID + Client Secret</strong> (from PayU &quot;Get Client Details&quot;) for direct Payment Links.
+            </div>
+            <div className="grid-2">
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>PayU Merchant Key (API Key)</label>
+                <input
+                  className="input"
+                  placeholder="Paste PayU Merchant Key..."
+                  value={secretInputs.payu_merchant_key ?? settingsForm.payu_merchant_key ?? secretStatus?.payu_merchant_key ?? ''}
+                  onChange={(e) => {
+                    updateSecret('payu_merchant_key', e.target.value);
+                    updateField('payu_merchant_key', e.target.value);
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  PayU Merchant Salt (32-bit v1) {statusTag(secretStatus?.payu_merchant_salt)}
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="Paste PayU Merchant Salt..."
+                  value={secretInputs.payu_merchant_salt || ''}
+                  onChange={(e) => updateSecret('payu_merchant_salt', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>PayU Merchant ID (MID — Optional for Links)</label>
+                <input
+                  className="input"
+                  placeholder="e.g. 8812345..."
+                  value={secretInputs.payu_merchant_id ?? secretStatus?.payu_merchant_id ?? ''}
+                  onChange={(e) => updateSecret('payu_merchant_id', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  PayU Client ID (Get Client Details) {statusTag(secretStatus?.payu_client_id)}
+                </label>
+                <input
+                  className="input"
+                  placeholder="Optional PayU OAuth Client ID..."
+                  value={secretInputs.payu_client_id || ''}
+                  onChange={(e) => updateSecret('payu_client_id', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  PayU Client Secret {statusTag(secretStatus?.payu_client_secret)}
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="Optional PayU OAuth Client Secret..."
+                  value={secretInputs.payu_client_secret || ''}
+                  onChange={(e) => updateSecret('payu_client_secret', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>PayU Webhook URL (Paste in PayU Developer → Webhooks)</label>
+                <input
+                  className="input"
+                  readOnly
+                  value="https://gmcfxpskfzyedtatkygw.supabase.co/functions/v1/payment-webhook"
+                  onClick={(e) => e.target.select()}
+                />
+              </div>
             </div>
           </div>
 
