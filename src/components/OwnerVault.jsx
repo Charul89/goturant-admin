@@ -781,10 +781,13 @@ export function OwnerVault({
                 <input
                   type="password"
                   className="input"
-                  placeholder="AIza... (Optional — leave blank for ₹0 smart assistant)"
+                  placeholder="AIza... (Optional — free key from aistudio.google.com/apikey)"
                   value={secretInputs.ai_gemini_api_key ?? ''}
                   onChange={(e) => updateSecret('ai_gemini_api_key', e.target.value)}
                 />
+                <div style={{ fontSize: 10.5, color: '#6b7280', marginTop: 3 }}>
+                  Built-in GoTurant AI answers all app/account queries at ₹0; add a free key from aistudio.google.com/apikey for open-topic AI chat.
+                </div>
               </div>
               <div>
                 <label style={{ fontSize: 11, fontWeight: 700 }}>

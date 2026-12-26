@@ -35,6 +35,23 @@ import { createSupabaseClient, getStoredSupabaseConfig } from './supabaseClient'
 import { SearchBar } from './components/SearchBar';
 import { OwnerVault } from './components/OwnerVault';
 
+function calcKmBetween(lat1, lng1, lat2, lng2) {
+  const a1 = Number(lat1);
+  const o1 = Number(lng1);
+  const a2 = Number(lat2);
+  const o2 = Number(lng2);
+  if (![a1, o1, a2, o2].every(Number.isFinite)) return null;
+  const R = 6371;
+  const dLat = ((a2 - a1) * Math.PI) / 180;
+  const dLon = ((o2 - o1) * Math.PI) / 180;
+  const x =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((a1 * Math.PI) / 180) *
+      Math.cos((a2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return Number((R * (2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)))).toFixed(1));
+}
+
 function formatOfflineDuration(iso) {
   if (!iso) return 'Unknown';
   const diffMs = Math.max(0, Date.now() - new Date(iso).getTime());
@@ -78,6 +95,9 @@ export default function App() {
   const [onlinePayFilter, setOnlinePayFilter] = useState('all');
   const [verifyingOrderRef, setVerifyingOrderRef] = useState('');
   const [regionSearch, setRegionSearch] = useState('');
+  const [geoLookup, setGeoLookup] = useState(null);
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [inactiveSearch, setInactiveSearch] = useState('');
@@ -553,6 +573,130 @@ export default function App() {
     await supabase.from('service_regions').delete().eq('id', id);
     loadAllData();
   };
+
+  const resolveGeoQuery = useCallback(async (rawQuery, applyToForm = false) => {
+    const clean = String(rawQuery || '').trim();
+    if (clean.length < 3) {
+      setGeoLookup(null);
+      setGeoError('');
+      return;
+    }
+    setGeoLoading(true);
+    setGeoError('');
+    try {
+      let state = '';
+      let district = '';
+      let city = '';
+      let village = '';
+      let pincode = '';
+      let villages = [];
+      let lat = null;
+      let lng = null;
+
+      if (/^\d{6}$/.test(clean)) {
+        pincode = clean;
+        try {
+          const pRes = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
+          const pData = await pRes.json();
+          const row = Array.isArray(pData) ? pData[0] : null;
+          if (row?.Status === 'Success' && Array.isArray(row.PostOffice) && row.PostOffice.length > 0) {
+            const firstPo = row.PostOffice[0];
+            state = String(firstPo.State || '').trim();
+            district = String(firstPo.District || '').trim();
+            city = String(firstPo.Block || firstPo.District || '').trim();
+            village = String(firstPo.Name || '').trim();
+            villages = Array.from(
+              new Set(
+                row.PostOffice.flatMap((po) => [po.Name, po.Block, po.District])
+                  .map((v) => String(v || '').trim())
+                  .filter(Boolean)
+              )
+            );
+          }
+        } catch (_) {}
+      }
+
+      const nomQuery = district ? `${district}, ${state || 'India'}` : `${clean}, India`;
+      try {
+        const nRes = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(nomQuery)}&format=jsonv2&addressdetails=1&countrycodes=in&limit=4`
+        );
+        const nArr = await nRes.json();
+        const top = Array.isArray(nArr) && nArr.length > 0 ? nArr[0] : null;
+        if (top) {
+          lat = Number(top.lat);
+          lng = Number(top.lon);
+          const a = top.address || {};
+          if (!state) state = String(a.state || '').trim();
+          if (!district) district = String(a.state_district || a.county || '').trim();
+          if (!city) city = String(a.city || a.town || a.county || top.name || '').trim();
+          if (!village) village = String(a.village || a.suburb || a.town || '').trim();
+          if (!pincode) pincode = String(a.postcode || '').trim();
+        }
+      } catch (_) {}
+
+      if (villages.length === 0 && !/^\d+$/.test(clean) && clean.length >= 4) {
+        try {
+          const poRes = await fetch(`https://api.postalpincode.in/postoffice/${encodeURIComponent(clean)}`);
+          const poData = await poRes.json();
+          const poRow = Array.isArray(poData) ? poData[0] : null;
+          if (poRow?.Status === 'Success' && Array.isArray(poRow.PostOffice)) {
+            villages = poRow.PostOffice.slice(0, 12).map((p) => `${p.Name} (${p.Pincode})`);
+            if (!district && poRow.PostOffice[0]?.District) district = poRow.PostOffice[0].District;
+            if (!state && poRow.PostOffice[0]?.State) state = poRow.PostOffice[0].State;
+          }
+        } catch (_) {}
+      }
+
+      if (!district && !city && !state && lat === null) {
+        setGeoLookup(null);
+        setGeoError(`"${clean}" ke liye koi exact pincode ya area nahi mila — spelling ya nearby city try karein.`);
+      } else {
+        const result = {
+          query: clean.toLowerCase(),
+          title: villages.length > 0 ? `${pincode || clean} — ${villages.slice(0, 4).join(', ')}` : clean,
+          state,
+          district,
+          city,
+          village,
+          pincode,
+          villages,
+          lat,
+          lng,
+        };
+        setGeoLookup(result);
+        if (applyToForm) {
+          if (state) setRegState(state);
+          if (district) setRegDistrict(district);
+          if (city) setRegCity(city);
+          if (village) setRegVillage(village);
+          if (pincode) setRegPincode(pincode);
+          if (lat !== null && lng !== null) {
+            setRegLat(lat.toFixed(4));
+            setRegLng(lng.toFixed(4));
+          }
+        }
+      }
+    } catch (_) {
+      setGeoError('Geo lookup unavailable right now.');
+    } finally {
+      setGeoLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab !== 'regions') return;
+    const clean = regionSearch.trim();
+    if (clean.length < 3) {
+      setGeoLookup(null);
+      setGeoError('');
+      return;
+    }
+    const t = setTimeout(() => {
+      resolveGeoQuery(clean, false);
+    }, 550);
+    return () => clearTimeout(t);
+  }, [tab, regionSearch, resolveGeoQuery]);
 
   const reviewVehicleChange = async (reqId, status) => {
     if (!supabase) return;
@@ -1225,7 +1369,12 @@ export default function App() {
                           (c.captain_code || '').toLowerCase().includes(q) ||
                           (c.profiles?.full_name || '').toLowerCase().includes(q) ||
                           (c.profiles?.phone || '').toLowerCase().includes(q) ||
-                          (c.vehicle_number || '').toLowerCase().includes(q)
+                          (c.vehicle_number || '').toLowerCase().includes(q) ||
+                          (c.city || '').toLowerCase().includes(q) ||
+                          (c.district || '').toLowerCase().includes(q) ||
+                          (c.village_area || '').toLowerCase().includes(q) ||
+                          (c.pincode || '').toLowerCase().includes(q) ||
+                          (c.state || '').toLowerCase().includes(q)
                         );
                       })
                       .map((c) => (
@@ -1280,7 +1429,12 @@ export default function App() {
                     (c.captain_code || '').toLowerCase().includes(q) ||
                     (c.profiles?.full_name || '').toLowerCase().includes(q) ||
                     (c.profiles?.phone || '').toLowerCase().includes(q) ||
-                    (c.vehicle_number || '').toLowerCase().includes(q)
+                    (c.vehicle_number || '').toLowerCase().includes(q) ||
+                    (c.city || '').toLowerCase().includes(q) ||
+                    (c.district || '').toLowerCase().includes(q) ||
+                    (c.village_area || '').toLowerCase().includes(q) ||
+                    (c.pincode || '').toLowerCase().includes(q) ||
+                    (c.state || '').toLowerCase().includes(q)
                   );
                 })
                 .map((c) => (
@@ -1820,40 +1974,87 @@ export default function App() {
         {/* 4D. STATE / DISTRICT / CITY / VILLAGE PERMISSIONS, GOVT BANS & EXPLORER */}
         {tab === 'regions' && (() => {
           const q = regionSearch.trim().toLowerCase();
-          const matchingRegions = serviceRegions.filter((r) => {
-            if (!q) return true;
-            return (
-              (r.state || '').toLowerCase().includes(q) ||
-              (r.district || '').toLowerCase().includes(q) ||
-              (r.city || '').toLowerCase().includes(q) ||
-              (r.village_area || '').toLowerCase().includes(q) ||
-              (r.pincode || '').toLowerCase().includes(q) ||
-              (r.ban_reason || '').toLowerCase().includes(q)
-            );
-          });
-          const matchingCaptains = captains.filter((c) => {
-            if (!q) return true;
-            return (
-              (c.state || '').toLowerCase().includes(q) ||
-              (c.district || '').toLowerCase().includes(q) ||
-              (c.city || '').toLowerCase().includes(q) ||
-              (c.village_area || '').toLowerCase().includes(q) ||
-              (c.pincode || '').toLowerCase().includes(q) ||
-              (c.captain_code || '').toLowerCase().includes(q) ||
-              (c.profiles?.full_name || '').toLowerCase().includes(q)
-            );
-          });
+          const activeGeo = geoLookup && geoLookup.query === q ? geoLookup : null;
+          const geoTokens = activeGeo
+            ? [
+                activeGeo.pincode,
+                activeGeo.district,
+                activeGeo.city,
+                activeGeo.village,
+                activeGeo.state,
+                ...(activeGeo.villages || []).slice(0, 15),
+              ]
+                .map((x) => String(x || '').trim().toLowerCase())
+                .filter((x) => x.length >= 3)
+            : [];
+
+          const matchesTextOrGeo = (haystackFields, latVal, lngVal) => {
+            if (!q) return { matched: true, distKm: null };
+            const hay = haystackFields
+              .map((x) => String(x || '').toLowerCase())
+              .join(' ');
+            if (hay.includes(q)) {
+              const dist =
+                activeGeo && latVal != null && lngVal != null
+                  ? calcKmBetween(latVal, lngVal, activeGeo.lat, activeGeo.lng)
+                  : null;
+              return { matched: true, distKm: dist };
+            }
+            if (geoTokens.some((tok) => hay.includes(tok))) {
+              const dist =
+                activeGeo && latVal != null && lngVal != null
+                  ? calcKmBetween(latVal, lngVal, activeGeo.lat, activeGeo.lng)
+                  : null;
+              return { matched: true, distKm: dist };
+            }
+            if (activeGeo && activeGeo.lat != null && activeGeo.lng != null && latVal != null && lngVal != null) {
+              const dist = calcKmBetween(latVal, lngVal, activeGeo.lat, activeGeo.lng);
+              if (dist !== null && dist <= 35) {
+                return { matched: true, distKm: dist };
+              }
+            }
+            return { matched: false, distKm: null };
+          };
+
+          const matchingRegions = serviceRegions.filter((r) =>
+            matchesTextOrGeo(
+              [r.state, r.district, r.city, r.village_area, r.pincode, r.ban_reason],
+              r.lat,
+              r.lng
+            ).matched
+          );
+
+          const matchingCaptains = captains
+            .map((c) => {
+              const m = matchesTextOrGeo(
+                [
+                  c.state,
+                  c.district,
+                  c.city,
+                  c.village_area,
+                  c.pincode,
+                  c.captain_code,
+                  c.profiles?.full_name,
+                  c.profiles?.phone,
+                ],
+                c.current_lat,
+                c.current_lng
+              );
+              return m.matched ? { ...c, _searchDistKm: m.distKm } : null;
+            })
+            .filter(Boolean);
+
           const matchingPassengers = profiles.filter((p) => {
             if (p.role === 'admin') return false;
-            if (!q) return true;
-            return (
-              (p.state || '').toLowerCase().includes(q) ||
-              (p.district || '').toLowerCase().includes(q) ||
-              (p.city || '').toLowerCase().includes(q) ||
-              (p.village_area || '').toLowerCase().includes(q) ||
-              (p.pincode || '').toLowerCase().includes(q) ||
-              (p.full_name || '').toLowerCase().includes(q)
-            );
+            return matchesTextOrGeo([
+              p.state,
+              p.district,
+              p.city,
+              p.village_area,
+              p.pincode,
+              p.full_name,
+              p.phone,
+            ]).matched;
           });
 
           return (
@@ -1862,11 +2063,79 @@ export default function App() {
                 <h3 style={{ marginBottom: 8, fontSize: 16 }}>
                   <Globe size={16} /> Search Any State, District, City, Village or Pincode
                 </h3>
-                <SearchBar
-                  value={regionSearch}
-                  onChange={setRegionSearch}
-                  placeholder="Type Village (e.g. Faridapur), City (Auraiya), District, State (Uttar Pradesh) or Pincode..."
-                />
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1 }}>
+                    <SearchBar
+                      value={regionSearch}
+                      onChange={setRegionSearch}
+                      placeholder="Type Pincode (206122 / 209715), Village (Faridapur), City (Auraiya / Sikandra), District, State or Captain ID..."
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ marginTop: 0, height: 40, whiteSpace: 'nowrap' }}
+                    disabled={geoLoading || regionSearch.trim().length < 3}
+                    onClick={() => resolveGeoQuery(regionSearch, false)}
+                  >
+                    {geoLoading ? 'Searching...' : 'Geo Search'}
+                  </button>
+                </div>
+                {geoError && (
+                  <p style={{ fontSize: 12, color: '#b45309', marginBottom: 10 }}>{geoError}</p>
+                )}
+                {activeGeo && (
+                  <div
+                    style={{
+                      background: '#f0fdf4',
+                      border: '1px solid #86efac',
+                      borderRadius: 12,
+                      padding: 12,
+                      marginBottom: 12,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5 }}>
+                      <strong style={{ color: '#166534' }}>
+                        <MapPin size={14} /> Resolved Location: {activeGeo.district || activeGeo.city || activeGeo.query}, {activeGeo.state || 'India'}
+                        {activeGeo.pincode ? ` (PIN ${activeGeo.pincode})` : ''}
+                      </strong>
+                      {activeGeo.villages.length > 0 && (
+                        <div style={{ fontSize: 11.5, color: '#15803d', marginTop: 3 }}>
+                          Villages / Post Offices: {activeGeo.villages.slice(0, 8).join(', ')}
+                          {activeGeo.villages.length > 8 ? ` +${activeGeo.villages.length - 8} more` : ''}
+                        </div>
+                      )}
+                      {activeGeo.lat != null && (
+                        <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>
+                          GPS Center: {activeGeo.lat.toFixed(4)}, {activeGeo.lng.toFixed(4)} (Showing matching City/District + Captains within 35 km)
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-dark"
+                      onClick={() => {
+                        if (activeGeo.state) setRegState(activeGeo.state);
+                        if (activeGeo.district) setRegDistrict(activeGeo.district);
+                        if (activeGeo.city) setRegCity(activeGeo.city);
+                        if (activeGeo.village) setRegVillage(activeGeo.village);
+                        if (activeGeo.pincode) setRegPincode(activeGeo.pincode);
+                        if (activeGeo.lat != null && activeGeo.lng != null) {
+                          setRegLat(activeGeo.lat.toFixed(4));
+                          setRegLng(activeGeo.lng.toFixed(4));
+                        }
+                        setBannerMsg('Area coordinates & details filled into Ban/Permission form!');
+                      }}
+                    >
+                      Use in Ban / Permission Form
+                    </button>
+                  </div>
+                )}
                 <div className="grid-4" style={{ marginBottom: 0 }}>
                   <div className="card" style={{ marginBottom: 0, background: '#f8fafc' }}>
                     <div style={{ fontSize: 11, color: '#6b7280', fontWeight: 700 }}>Configured Rules</div>
@@ -1928,8 +2197,18 @@ export default function App() {
                       <input className="input" placeholder="e.g. Faridapur / Kasolar" value={regVillage} onChange={(e) => setRegVillage(e.target.value)} />
                     </div>
                     <div>
-                      <label style={{ fontSize: 11, fontWeight: 700 }}>Pincode (Optional)</label>
-                      <input className="input" placeholder="e.g. 209715" value={regPincode} onChange={(e) => setRegPincode(e.target.value)} />
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>Pincode (Optional — click Fill to auto-detect)</label>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input className="input" placeholder="e.g. 206122" value={regPincode} onChange={(e) => setRegPincode(e.target.value)} />
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          disabled={geoLoading || !(regPincode || regVillage || regCity)}
+                          onClick={() => resolveGeoQuery(regPincode || regVillage || regCity || regDistrict, true)}
+                        >
+                          Fill
+                        </button>
+                      </div>
                     </div>
                     <div>
                       <label style={{ fontSize: 11, fontWeight: 700 }}>GPS Radius (km, Optional)</label>
@@ -2039,6 +2318,11 @@ export default function App() {
                           </td>
                           <td style={{ fontSize: 12 }}>
                             {[c.village_area, c.city, c.district, c.state, c.pincode].filter(Boolean).join(', ') || '—'}
+                            {c._searchDistKm != null && (
+                              <div style={{ fontSize: 11, color: '#2563eb', fontWeight: 700 }}>
+                                {c._searchDistKm} km from searched location
+                              </div>
+                            )}
                           </td>
                           <td style={{ fontSize: 12 }}>{c.vehicle_category} • {c.duty_status}</td>
                           <td style={{ fontWeight: 700 }}>{c.kyc_status} • ₹{c.prepaid_wallet}</td>
