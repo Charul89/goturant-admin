@@ -38,6 +38,7 @@ import { createSupabaseClient, getStoredSupabaseConfig } from './supabaseClient'
 import { SearchBar } from './components/SearchBar';
 import { OwnerVault } from './components/OwnerVault';
 import { BusinessOpsTabs } from './components/BusinessOpsTabs';
+import { LiveRadarTab } from './components/LiveRadarTab';
 
 function calcKmBetween(lat1, lng1, lat2, lng2) {
   const a1 = Number(lat1);
@@ -1421,6 +1422,9 @@ export default function App() {
         <div className="tabs">
           <button className={`tab-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>
             <Activity size={15} /> Live Fleet
+          </button>
+          <button className={`tab-btn ${tab === 'live_radar' ? 'active' : ''}`} onClick={() => setTab('live_radar')}>
+            <MapPin size={15} /> Live Map Radar
           </button>
           <button className={`tab-btn ${tab === 'kyc' ? 'active' : ''}`} onClick={() => setTab('kyc')}>
             <BadgeCheck size={15} /> Captain KYC ({pendingKyc})
@@ -2986,6 +2990,19 @@ export default function App() {
                 );
               })}
           </div>
+        )}
+
+        {tab === 'live_radar' && (
+          <LiveRadarTab
+            captains={captains}
+            rides={rides}
+            localPlaces={localPlaces}
+            promos={promos}
+            campaigns={campaigns}
+            adminTier={adminTier}
+            togglePromo={togglePromo}
+            toggleCampaign={toggleCampaign}
+          />
         )}
 
         {(tab === 'dispatch_fraud' || tab === 'quests_city_pricing' || tab === 'gst_analytics') && (
