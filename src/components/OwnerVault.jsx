@@ -173,6 +173,125 @@ export function OwnerVault({
             </div>
           </form>
 
+          <form
+            onSubmit={saveOwnerSettings}
+            style={{
+              background: '#fff7ed',
+              border: '1px solid #fed7aa',
+              borderRadius: 12,
+              padding: 14,
+              marginBottom: 18,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 10, flexWrap: 'wrap' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 15, color: '#9a3412' }}>
+                  Night Charges, Pickup Waiting Fee &amp; Cancellation Penalty
+                </h4>
+                <small style={{ color: '#9a3412' }}>
+                  Rapido-style late-night multiplier (IST hours), pickup wait-time charge, and late-cancel split to Captain.
+                </small>
+              </div>
+              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: 'pointer', color: '#9a3412' }}>
+                  <input
+                    type="checkbox"
+                    checked={!!settingsForm.night_charge_enabled}
+                    onChange={(e) => setSettingsForm((s) => ({ ...s, night_charge_enabled: e.target.checked }))}
+                    style={{ width: 16, height: 16 }}
+                  />
+                  Night Charge
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: 'pointer', color: '#9a3412' }}>
+                  <input
+                    type="checkbox"
+                    checked={!!settingsForm.cancel_fee_enabled}
+                    onChange={(e) => setSettingsForm((s) => ({ ...s, cancel_fee_enabled: e.target.checked }))}
+                    style={{ width: 16, height: 16 }}
+                  />
+                  Cancel Penalty
+                </label>
+              </div>
+            </div>
+            <div className="form-grid">
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Night Start Hour (IST 0-23)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="23"
+                  value={settingsForm.night_start_hour ?? 23}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, night_start_hour: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Night End Hour (IST 0-23)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="23"
+                  value={settingsForm.night_end_hour ?? 5}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, night_end_hour: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Night Extra (%)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={settingsForm.night_extra_percent ?? 20}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, night_extra_percent: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Free Pickup Wait (min)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  value={settingsForm.waiting_free_minutes ?? 3}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, waiting_free_minutes: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Waiting Charge (₹/min)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={settingsForm.waiting_charge_per_min ?? 2}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, waiting_charge_per_min: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Cancel Penalty (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="200"
+                  value={settingsForm.cancel_fee_amount ?? 15}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, cancel_fee_amount: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Captain Share on Cancel (%)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={settingsForm.cancel_captain_share_percent ?? 50}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, cancel_captain_share_percent: e.target.value }))}
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+                  Save Night, Wait &amp; Cancel Rules
+                </button>
+              </div>
+            </div>
+          </form>
+
           <h3 style={{ marginBottom: 10, fontSize: 16 }}>
             Per-KM Rates, Distance Caps &amp; Parcel Pricing by Vehicle
           </h3>

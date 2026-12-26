@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Award,
   BadgeCheck,
   Bell,
   CalendarClock,
@@ -10,6 +11,7 @@ import {
   CreditCard,
   Database,
   ExternalLink,
+  FileSpreadsheet,
   Globe,
   History,
   KeyRound,
@@ -19,6 +21,7 @@ import {
   MapPin,
   Package,
   Phone,
+  Radio,
   Receipt,
   RefreshCw,
   Send,
@@ -34,6 +37,7 @@ import {
 import { createSupabaseClient, getStoredSupabaseConfig } from './supabaseClient';
 import { SearchBar } from './components/SearchBar';
 import { OwnerVault } from './components/OwnerVault';
+import { BusinessOpsTabs } from './components/BusinessOpsTabs';
 
 function calcKmBetween(lat1, lng1, lat2, lng2) {
   const a1 = Number(lat1);
@@ -123,6 +127,9 @@ export default function App() {
   const [walletLedger, setWalletLedger] = useState([]);
   const [onlineTxs, setOnlineTxs] = useState([]);
   const [serviceRegions, setServiceRegions] = useState([]);
+  const [incentives, setIncentives] = useState([]);
+  const [campaigns, setCampaigns] = useState([]);
+  const [cityPricing, setCityPricing] = useState([]);
   const [regLevel, setRegLevel] = useState('village');
   const [regState, setRegState] = useState('Uttar Pradesh');
   const [regDistrict, setRegDistrict] = useState('');
@@ -241,6 +248,9 @@ export default function App() {
         ledgerRes,
         onlineTxRes,
         regRes,
+        incRes,
+        campRes,
+        cityPriceRes,
       ] = await Promise.all([
         supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(500),
         supabase
@@ -288,6 +298,19 @@ export default function App() {
           .from('service_regions')
           .select('*')
           .order('updated_at', { ascending: false }),
+        supabase
+          .from('incentive_transactions')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(300),
+        supabase
+          .from('incentive_campaigns')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('city_pricing_rules')
+          .select('*')
+          .order('city', { ascending: true }),
       ]);
 
       if (profRes.data) setProfiles(profRes.data);
@@ -309,6 +332,9 @@ export default function App() {
       if (ledgerRes.data) setWalletLedger(ledgerRes.data);
       if (onlineTxRes.data) setOnlineTxs(onlineTxRes.data);
       if (regRes.data) setServiceRegions(regRes.data);
+      if (incRes?.data) setIncentives(incRes.data);
+      if (campRes?.data) setCampaigns(campRes.data);
+      if (cityPriceRes?.data) setCityPricing(cityPriceRes.data);
 
       try {
         const secRes = await supabase.functions.invoke('owner-secrets', {
@@ -338,6 +364,8 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'captain_wallet_transactions' }, () => loadAllData(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_transactions' }, () => loadAllData(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'service_regions' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'incentive_campaigns' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'city_pricing_rules' }, () => loadAllData(false))
       .subscribe();
 
     return () => {
@@ -828,6 +856,15 @@ export default function App() {
       captain_referral_bonus: Number(settingsForm.captain_referral_bonus) || 0,
       max_surge_multiplier: Math.max(1, Number(settingsForm.max_surge_multiplier) || 1),
       surge_demand_threshold: Math.max(1, Number(settingsForm.surge_demand_threshold) || 3),
+      night_charge_enabled: Boolean(settingsForm.night_charge_enabled),
+      night_start_hour: Math.min(23, Math.max(0, Number(settingsForm.night_start_hour ?? 23))),
+      night_end_hour: Math.min(23, Math.max(0, Number(settingsForm.night_end_hour ?? 5))),
+      night_extra_percent: Math.max(0, Number(settingsForm.night_extra_percent ?? 20)),
+      waiting_free_minutes: Math.max(0, Number(settingsForm.waiting_free_minutes ?? 3)),
+      waiting_charge_per_min: Math.max(0, Number(settingsForm.waiting_charge_per_min ?? 2)),
+      cancel_fee_enabled: Boolean(settingsForm.cancel_fee_enabled),
+      cancel_fee_amount: Math.max(0, Number(settingsForm.cancel_fee_amount ?? 15)),
+      cancel_captain_share_percent: Math.min(100, Math.max(0, Number(settingsForm.cancel_captain_share_percent ?? 50))),
       passenger_latest_version: String(settingsForm.passenger_latest_version || '2.0.3').trim(),
       passenger_min_version_code: Math.max(1, Number(settingsForm.passenger_min_version_code) || 5),
       passenger_apk_url: String(settingsForm.passenger_apk_url || '').trim(),
@@ -865,6 +902,117 @@ export default function App() {
       `All Owner Settings saved live (Passenger v${savedRow?.passenger_latest_version || cleanPayload.passenger_latest_version}+${savedRow?.passenger_min_version_code || cleanPayload.passenger_min_version_code}, Captain v${savedRow?.captain_latest_version || cleanPayload.captain_latest_version}+${savedRow?.captain_min_version_code || cleanPayload.captain_min_version_code})${secretNote}`
     );
     loadAllData(true);
+  };
+
+  const manualAssignRide = async (rideId, captainId) => {
+    if (!supabase) return;
+    const { data, error } = await supabase.rpc('admin_manual_assign_ride', {
+      p_ride_id: rideId,
+      p_captain_id: captainId,
+    });
+    if (error) {
+      setBannerMsg(`Manual assign error: ${error.message}`);
+      return;
+    }
+    if (data && data !== 'OK') {
+      setBannerMsg(String(data));
+      return;
+    }
+    setBannerMsg('Rescue Desk: Captain manually assigned to ride!');
+    loadAllData(false);
+  };
+
+  const applyCaptainStrike = async (captainId, hours, reason) => {
+    if (!supabase) return;
+    const target = captains.find((c) => c.id === captainId);
+    const isUnblock = Number(hours) <= 0;
+    const nextStrikes = isUnblock ? 0 : (target?.strike_count || 0) + 1;
+    const blockedUntil = isUnblock ? null : new Date(Date.now() + Number(hours) * 3600 * 1000).toISOString();
+    const { error } = await supabase
+      .from('captains')
+      .update({
+        strike_count: nextStrikes,
+        blocked_until: blockedUntil,
+        block_reason: isUnblock ? null : reason || 'Policy violation cooldown',
+        duty_status: isUnblock ? target?.duty_status || 'offline' : 'offline',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', captainId);
+    if (error) {
+      setBannerMsg(`Strike update error: ${error.message}`);
+      return;
+    }
+    setBannerMsg(isUnblock ? 'Captain unblocked and strikes cleared.' : `Captain placed on ${hours}h cooldown (Strike #${nextStrikes}).`);
+    loadAllData(false);
+  };
+
+  const togglePassengerCodBlock = async (profileId, block) => {
+    if (!supabase) return;
+    const { error } = await supabase
+      .from('profiles')
+      .update({ cod_blocked: Boolean(block) })
+      .eq('id', profileId);
+    if (error) {
+      setBannerMsg(`COD toggle error: ${error.message}`);
+      return;
+    }
+    setBannerMsg(block ? 'Passenger blocked from Cash (COD) rides — Online/Wallet only.' : 'Passenger Cash (COD) booking restored.');
+    loadAllData(false);
+  };
+
+  const createCampaign = async (payload) => {
+    if (!supabase) return;
+    const { error } = await supabase.from('incentive_campaigns').insert(payload);
+    if (error) setBannerMsg(`Campaign error: ${error.message}`);
+    else {
+      setBannerMsg(`Incentive campaign "${payload.title}" launched!`);
+      loadAllData(false);
+    }
+  };
+
+  const toggleCampaign = async (id, isActive) => {
+    if (!supabase) return;
+    await supabase.from('incentive_campaigns').update({ is_active: isActive }).eq('id', id);
+    loadAllData(false);
+  };
+
+  const deleteCampaign = async (id) => {
+    if (!supabase) return;
+    await supabase.from('incentive_campaigns').delete().eq('id', id);
+    loadAllData(false);
+  };
+
+  const upsertCityPricing = async (payload) => {
+    if (!supabase || adminTier !== 'owner') {
+      setBannerMsg('Owner access required.');
+      return;
+    }
+    const existing = cityPricing.find(
+      (cp) =>
+        cp.city.trim().toLowerCase() === payload.city.trim().toLowerCase() &&
+        (cp.district || '').trim().toLowerCase() === (payload.district || '').trim().toLowerCase() &&
+        cp.vehicle_category === payload.vehicle_category
+    );
+    const res = existing
+      ? await supabase.from('city_pricing_rules').update(payload).eq('id', existing.id)
+      : await supabase.from('city_pricing_rules').insert(payload);
+    if (res.error) setBannerMsg(`City pricing error: ${res.error.message}`);
+    else {
+      setBannerMsg(`Saved pricing override for ${payload.city} (${payload.vehicle_category}).`);
+      loadAllData(false);
+    }
+  };
+
+  const toggleCityPricing = async (id, isActive) => {
+    if (!supabase || adminTier !== 'owner') return;
+    await supabase.from('city_pricing_rules').update({ is_active: isActive }).eq('id', id);
+    loadAllData(false);
+  };
+
+  const deleteCityPricing = async (id) => {
+    if (!supabase || adminTier !== 'owner') return;
+    await supabase.from('city_pricing_rules').delete().eq('id', id);
+    loadAllData(false);
   };
 
   const handleSendBroadcast = async (e) => {
@@ -1291,6 +1439,15 @@ export default function App() {
           </button>
           <button className={`tab-btn ${tab === 'regions' ? 'active' : ''}`} onClick={() => setTab('regions')}>
             <Globe size={15} /> Regions, Bans &amp; Village Search ({serviceRegions.filter((r) => !r.is_allowed).length})
+          </button>
+          <button className={`tab-btn ${tab === 'dispatch_fraud' ? 'active' : ''}`} onClick={() => setTab('dispatch_fraud')}>
+            <Radio size={15} /> Rescue &amp; Anti-Fraud ({rides.filter((r) => r.status === 'searching').length})
+          </button>
+          <button className={`tab-btn ${tab === 'quests_city_pricing' ? 'active' : ''}`} onClick={() => setTab('quests_city_pricing')}>
+            <Award size={15} /> Quests &amp; City Pricing ({campaigns.filter((c) => c.is_active).length})
+          </button>
+          <button className={`tab-btn ${tab === 'gst_analytics' ? 'active' : ''}`} onClick={() => setTab('gst_analytics')}>
+            <FileSpreadsheet size={15} /> GST &amp; P&amp;L Reports
           </button>
           <button className={`tab-btn ${tab === 'parcels' ? 'active' : ''}`} onClick={() => setTab('parcels')}>
             <Package size={15} /> Parcels ({parcelOrders.length}) &amp; Scheduled ({scheduledRides.length})
@@ -2829,6 +2986,30 @@ export default function App() {
                 );
               })}
           </div>
+        )}
+
+        {(tab === 'dispatch_fraud' || tab === 'quests_city_pricing' || tab === 'gst_analytics') && (
+          <BusinessOpsTabs
+            tab={tab}
+            adminTier={adminTier}
+            rides={rides}
+            captains={captains}
+            profiles={profiles}
+            onlineTxs={onlineTxs}
+            payouts={payouts}
+            incentives={incentives}
+            campaigns={campaigns}
+            cityPricing={cityPricing}
+            manualAssignRide={manualAssignRide}
+            applyCaptainStrike={applyCaptainStrike}
+            togglePassengerCodBlock={togglePassengerCodBlock}
+            createCampaign={createCampaign}
+            toggleCampaign={toggleCampaign}
+            deleteCampaign={deleteCampaign}
+            upsertCityPricing={upsertCityPricing}
+            toggleCityPricing={toggleCityPricing}
+            deleteCityPricing={deleteCityPricing}
+          />
         )}
 
         {/* 11. OWNER VAULT (LOCKED OUT FOR STAFF) */}
