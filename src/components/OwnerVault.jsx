@@ -16,7 +16,9 @@ const VEHICLE_LABELS = {
   bike: 'Bike / Low-Speed E-Scooter',
   e_rickshaw: 'E-Rickshaw',
   auto: 'Auto Rickshaw',
-  cab: 'Mini Cab',
+  cab_non_ac: 'Cab Non-AC (Economy 4S)',
+  cab: 'Cab AC (Mini / Sedan)',
+  cab_suv: 'Cab SUV (6-7 Seater)',
 };
 
 export function OwnerVault({

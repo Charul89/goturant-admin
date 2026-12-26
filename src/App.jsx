@@ -2383,7 +2383,7 @@ export default function App() {
                   <div style={{ marginTop: 8 }}>
                     <label style={{ fontSize: 11, fontWeight: 700 }}>Optionally Block Specific Vehicles Only (or leave unchecked to block ALL when Banned)</label>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
-                      {['bike', 'e_rickshaw', 'auto', 'cab'].map((v) => (
+                      {['bike', 'e_rickshaw', 'auto', 'cab_non_ac', 'cab', 'cab_suv'].map((v) => (
                         <label key={v} style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
                           <input
                             type="checkbox"

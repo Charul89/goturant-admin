@@ -355,7 +355,13 @@ export function BusinessOpsTabs({
             searchingRides.map((r) => {
               const waitMins = Math.max(0, Math.round((Date.now() - new Date(r.created_at).getTime()) / 60000));
               const matchingCaps = freeCaptains
-                .filter((c) => c.vehicle_category === r.vehicle_category)
+                .filter((c) => {
+                  if (c.vehicle_category === r.vehicle_category) return true;
+                  if (c.allow_lower_cab_tiers === false) return false;
+                  if (c.vehicle_category === 'cab' && r.vehicle_category === 'cab_non_ac') return true;
+                  if (c.vehicle_category === 'cab_suv' && (r.vehicle_category === 'cab' || r.vehicle_category === 'cab_non_ac')) return true;
+                  return false;
+                })
                 .map((c) => ({
                   ...c,
                   distKm: calcKm(r.pickup_lat, r.pickup_lng, c.current_lat, c.current_lng),
@@ -654,7 +660,9 @@ export function BusinessOpsTabs({
                 <option value="bike">Bike</option>
                 <option value="e_rickshaw">E-Rickshaw</option>
                 <option value="auto">Auto</option>
-                <option value="cab">Cab</option>
+                <option value="cab_non_ac">Cab Non-AC</option>
+                <option value="cab">Cab AC</option>
+                <option value="cab_suv">Cab SUV (6-7 Seater)</option>
               </select>
             </div>
             <div>
@@ -766,7 +774,9 @@ export function BusinessOpsTabs({
                   <option value="bike">Bike</option>
                   <option value="e_rickshaw">E-Rickshaw</option>
                   <option value="auto">Auto</option>
-                  <option value="cab">Cab</option>
+                  <option value="cab_non_ac">Cab Non-AC</option>
+                  <option value="cab">Cab AC</option>
+                  <option value="cab_suv">Cab SUV (6-7 Seater)</option>
                 </select>
               </div>
               <div>
