@@ -758,8 +758,77 @@ export function OwnerVault({
             </div>
           </div>
 
+          <div className="card" style={{ marginTop: 14, background: '#fafafa', border: '1px solid #e4e4e7' }}>
+            <h4 style={{ marginBottom: 6, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Zap size={15} /> GoTurant AI Assistant &amp; Safe BGV Hook (Zero Forced Paid APIs)
+            </h4>
+            <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
+              GoTurant AI works <strong>₹0 Free</strong> out of the box (checks live wallet, pending PayU links, safety tips &amp; fare answers automatically). Add an optional Gemini or OpenAI key anytime for conversational replies, and optionally connect an authorized KYC/PCC BGV API later.
+            </p>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12, fontWeight: 700 }}>
+              <input
+                type="checkbox"
+                checked={settingsForm.ai_assistant_enabled !== false}
+                onChange={(e) => updateField('ai_assistant_enabled', e.target.checked)}
+              />
+              Enable GoTurant AI Assistant in Passenger &amp; Captain Apps
+            </label>
+            <div className="grid-2">
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  Optional Google Gemini API Key {statusTag(secretStatus?.ai_gemini_api_key)}
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="AIza... (Optional — leave blank for ₹0 smart assistant)"
+                  value={secretInputs.ai_gemini_api_key ?? ''}
+                  onChange={(e) => updateSecret('ai_gemini_api_key', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  Optional OpenAI API Key {statusTag(secretStatus?.ai_openai_api_key)}
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="sk-... (Optional backup LLM)"
+                  value={secretInputs.ai_openai_api_key ?? ''}
+                  onChange={(e) => updateSecret('ai_openai_api_key', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  Captain KYC / Background Verification Mode
+                </label>
+                <select
+                  className="input"
+                  value={secretInputs.bgv_provider ?? secretStatus?.bgv_provider ?? 'manual'}
+                  onChange={(e) => updateSecret('bgv_provider', e.target.value)}
+                >
+                  <option value="manual">Safe Manual + Optional PCC + Self-Declaration (Recommended)</option>
+                  <option value="idfy">IDfy Enterprise BGV API (Optional Future)</option>
+                  <option value="surepass">Surepass Court/PCC API (Optional Future)</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700 }}>
+                  Optional Authorized BGV API Key {statusTag(secretStatus?.bgv_api_key)}
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="Paste API key only if upgrading to paid BGV..."
+                  value={secretInputs.bgv_api_key ?? ''}
+                  onChange={(e) => updateSecret('bgv_api_key', e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
           <button type="submit" className="btn btn-primary" style={{ marginTop: 16 }}>
-            Save All Gateway Secrets, Contact Info &amp; Mappls Config Live
+            Save All Gateway Secrets, Contact Info, AI &amp; Mappls Config Live
           </button>
         </form>
       )}

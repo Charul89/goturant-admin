@@ -7,8 +7,10 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  CreditCard,
   Database,
   ExternalLink,
+  Globe,
   History,
   KeyRound,
   LifeBuoy,
@@ -72,6 +74,10 @@ export default function App() {
   const [kycFilter, setKycFilter] = useState('all');
   const [vcSearch, setVcSearch] = useState('');
   const [paySearch, setPaySearch] = useState('');
+  const [onlinePaySearch, setOnlinePaySearch] = useState('');
+  const [onlinePayFilter, setOnlinePayFilter] = useState('all');
+  const [verifyingOrderRef, setVerifyingOrderRef] = useState('');
+  const [regionSearch, setRegionSearch] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [inactiveSearch, setInactiveSearch] = useState('');
@@ -95,6 +101,20 @@ export default function App() {
   const [localPlaces, setLocalPlaces] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [walletLedger, setWalletLedger] = useState([]);
+  const [onlineTxs, setOnlineTxs] = useState([]);
+  const [serviceRegions, setServiceRegions] = useState([]);
+  const [regLevel, setRegLevel] = useState('village');
+  const [regState, setRegState] = useState('Uttar Pradesh');
+  const [regDistrict, setRegDistrict] = useState('');
+  const [regCity, setRegCity] = useState('');
+  const [regVillage, setRegVillage] = useState('');
+  const [regPincode, setRegPincode] = useState('');
+  const [regLat, setRegLat] = useState('');
+  const [regLng, setRegLng] = useState('');
+  const [regRadius, setRegRadius] = useState('8');
+  const [regAllowed, setRegAllowed] = useState(false);
+  const [regBlockedVehs, setRegBlockedVehs] = useState([]);
+  const [regBanReason, setRegBanReason] = useState('');
   const [settingsForm, setSettingsForm] = useState({ company_name: 'GoTurant' });
   const settingsDirtyRef = useRef(false);
   const handleSettingsChange = useCallback((updater) => {
@@ -199,6 +219,8 @@ export default function App() {
         ticketsRes,
         bcRes,
         ledgerRes,
+        onlineTxRes,
+        regRes,
       ] = await Promise.all([
         supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(500),
         supabase
@@ -237,6 +259,15 @@ export default function App() {
           .select('*, captains:captain_id(captain_code, vehicle_category, profiles:profile_id(full_name, phone))')
           .order('created_at', { ascending: false })
           .limit(300),
+        supabase
+          .from('payment_transactions')
+          .select('*, profiles:profile_id(full_name, phone), captains:captain_id(captain_code)')
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabase
+          .from('service_regions')
+          .select('*')
+          .order('updated_at', { ascending: false }),
       ]);
 
       if (profRes.data) setProfiles(profRes.data);
@@ -256,6 +287,8 @@ export default function App() {
       }
       if (bcRes.data) setBroadcasts(bcRes.data);
       if (ledgerRes.data) setWalletLedger(ledgerRes.data);
+      if (onlineTxRes.data) setOnlineTxs(onlineTxRes.data);
+      if (regRes.data) setServiceRegions(regRes.data);
 
       try {
         const secRes = await supabase.functions.invoke('owner-secrets', {
@@ -283,6 +316,8 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_change_requests' }, () => loadAllData(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_topup_requests' }, () => loadAllData(false))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'captain_wallet_transactions' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_transactions' }, () => loadAllData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_regions' }, () => loadAllData(false))
       .subscribe();
 
     return () => {
@@ -411,6 +446,112 @@ export default function App() {
       setBannerMsg(`Updated Captain Auto-Payout override to ${nextOverride.toUpperCase()}.`);
       loadAllData();
     }
+  };
+
+  const updateCaptainBgv = async (captainId, nextBgv) => {
+    if (!supabase) return;
+    const notes = nextBgv === 'flagged'
+      ? (window.prompt('Enter compliance / document issue note:') || 'Flagged during Admin review')
+      : nextBgv === 'pcc_verified'
+        ? 'Police Verification Certificate (PCC) checked'
+        : nextBgv === 'clear'
+          ? 'KYC compliance verified clean'
+          : '';
+    const { error } = await supabase
+      .from('captains')
+      .update({ bgv_status: nextBgv, bgv_notes: notes, updated_at: new Date().toISOString() })
+      .eq('id', captainId);
+    if (error) setBannerMsg(error.message);
+    else {
+      setBannerMsg(`Updated Captain compliance status to ${nextBgv.toUpperCase()}.`);
+      loadAllData();
+    }
+  };
+
+  const verifyOnlineTxNow = async (orderRef) => {
+    if (!supabase || !orderRef) return;
+    setVerifyingOrderRef(orderRef);
+    try {
+      const { data, error } = await supabase.functions.invoke('verify-payment-order', {
+        body: { order_ref: orderRef },
+      });
+      if (error) {
+        setBannerMsg(`Verify failed for ${orderRef}: ${error.message}`);
+      } else if (data?.paid) {
+        setBannerMsg(`Order ${orderRef} VERIFIED PAID & Wallet/Ride synced live!`);
+      } else {
+        setBannerMsg(`Order ${orderRef} gateway status: ${data?.status || 'pending'}`);
+      }
+      await loadAllData();
+    } finally {
+      setVerifyingOrderRef('');
+    }
+  };
+
+  const addServiceRegionRule = async (e) => {
+    e.preventDefault();
+    if (!supabase) return;
+    if (!regState.trim() && !regCity.trim() && !regVillage.trim() && !regDistrict.trim() && !regPincode.trim()) {
+      setBannerMsg('Enter at least State, District, City, Village, or Pincode.');
+      return;
+    }
+    const latNum = regLat.trim() ? parseFloat(regLat) : null;
+    const lngNum = regLng.trim() ? parseFloat(regLng) : null;
+    const { error } = await supabase.from('service_regions').insert({
+      region_level: regLevel,
+      state: regState.trim(),
+      district: regDistrict.trim(),
+      city: regCity.trim(),
+      village_area: regVillage.trim(),
+      pincode: regPincode.trim(),
+      lat: Number.isNaN(latNum) ? null : latNum,
+      lng: Number.isNaN(lngNum) ? null : lngNum,
+      radius_km: Math.max(0.5, Number(regRadius) || 8),
+      is_allowed: regAllowed,
+      blocked_vehicles: regBlockedVehs,
+      ban_reason: regAllowed ? '' : (regBanReason.trim() || 'Service restricted in this area due to local regulatory guidelines.'),
+    });
+    if (error) setBannerMsg(error.message);
+    else {
+      setBannerMsg('Service region / area permission rule saved live!');
+      setRegDistrict('');
+      setRegCity('');
+      setRegVillage('');
+      setRegPincode('');
+      setRegLat('');
+      setRegLng('');
+      setRegBanReason('');
+      setRegBlockedVehs([]);
+      loadAllData();
+    }
+  };
+
+  const toggleServiceRegionAllowed = async (row) => {
+    if (!supabase) return;
+    const nextAllowed = !row.is_allowed;
+    let nextReason = row.ban_reason || '';
+    if (!nextAllowed) {
+      nextReason = window.prompt('Enter ban / restriction notice shown to users in this area:', row.ban_reason || 'Service temporarily restricted in this area due to regulatory guidelines.') || 'Service temporarily restricted in this area.';
+    }
+    const { error } = await supabase
+      .from('service_regions')
+      .update({
+        is_allowed: nextAllowed,
+        ban_reason: nextAllowed ? '' : nextReason,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', row.id);
+    if (error) setBannerMsg(error.message);
+    else {
+      setBannerMsg(`Region updated: ${nextAllowed ? 'ALLOWED' : 'BANNED'}`);
+      loadAllData();
+    }
+  };
+
+  const deleteServiceRegionRule = async (id) => {
+    if (!supabase) return;
+    await supabase.from('service_regions').delete().eq('id', id);
+    loadAllData();
   };
 
   const reviewVehicleChange = async (reqId, status) => {
@@ -998,8 +1139,14 @@ export default function App() {
           <button className={`tab-btn ${tab === 'payments' ? 'active' : ''}`} onClick={() => setTab('payments')}>
             <Wallet size={15} /> Payments &amp; Payouts ({pendingPayments})
           </button>
+          <button className={`tab-btn ${tab === 'online_payments' ? 'active' : ''}`} onClick={() => setTab('online_payments')}>
+            <CreditCard size={15} /> Online Orders ({onlineTxs.filter((t) => t.status === 'created').length})
+          </button>
           <button className={`tab-btn ${tab === 'wallet_ledger' ? 'active' : ''}`} onClick={() => setTab('wallet_ledger')}>
             <Receipt size={15} /> Commission &amp; Wallet Ledger ({walletLedger.length})
+          </button>
+          <button className={`tab-btn ${tab === 'regions' ? 'active' : ''}`} onClick={() => setTab('regions')}>
+            <Globe size={15} /> Regions, Bans &amp; Village Search ({serviceRegions.filter((r) => !r.is_allowed).length})
           </button>
           <button className={`tab-btn ${tab === 'parcels' ? 'active' : ''}`} onClick={() => setTab('parcels')}>
             <Package size={15} /> Parcels ({parcelOrders.length}) &amp; Scheduled ({scheduledRides.length})
@@ -1148,7 +1295,7 @@ export default function App() {
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
-                      {c.profiles?.phone} • DOB: {c.dob || '-'} • City: {c.city || '-'} • {c.vehicle_category} • {c.vehicle_model} ({c.vehicle_number})
+                      {c.profiles?.phone} • DOB: {c.dob || '-'} • Area: {[c.village_area, c.city, c.district, c.state, c.pincode].filter(Boolean).join(', ') || '-'} • {c.vehicle_category} • {c.vehicle_model} ({c.vehicle_number})
                     </div>
                     {c.is_low_speed_ev && (
                       <div style={{ marginTop: 6 }}>
@@ -1157,6 +1304,14 @@ export default function App() {
                     )}
                     <div style={{ marginTop: 10, fontSize: 13, background: '#f9fafb', padding: 10, borderRadius: 10 }}>
                       <div>Aadhaar: <strong>{c.aadhaar_number}</strong></div>
+                      <div>Father&apos;s Name: <strong>{c.father_name || '-'}</strong> • Thana: <strong>{c.police_station || '-'}</strong> • Self-Decl: <strong>{c.self_declaration_accepted ? '✓ Signed' : '—'}</strong></div>
+                      <div>
+                        Compliance / PCC:{' '}
+                        <span className={`badge ${c.bgv_status === 'pcc_verified' || c.bgv_status === 'clear' ? 'badge-green' : c.bgv_status === 'flagged' ? 'badge-red' : 'badge-yellow'}`}>
+                          {String(c.bgv_status || 'not_checked').replace(/_/g, ' ').toUpperCase()}
+                        </span>
+                        {c.bgv_notes ? <span style={{ fontSize: 11, color: '#4b5563', marginLeft: 6 }}>({c.bgv_notes})</span> : null}
+                      </div>
                       <div>DL: <strong>{c.dl_number || 'Not req (EV)'}</strong> • RC: <strong>{c.rc_number || 'Not req (EV)'}</strong></div>
                       <div>Bank: <strong>{c.bank_account_number ? `${c.account_holder_name || ''} • ${c.bank_account_number} (${c.ifsc_code})` : '-'}</strong></div>
                       <div>UPI: <strong>{c.upi_id || '-'}</strong></div>
@@ -1171,6 +1326,7 @@ export default function App() {
                         ['RC F', c.rc_photo_url],
                         ['RC B', c.rc_back_url],
                         ['Vehicle', c.vehicle_photo_url],
+                        ['PCC (Opt)', c.pcc_doc_url],
                       ]
                         .filter(([, url]) => Boolean(url))
                         .map(([label, url]) => (
@@ -1191,6 +1347,17 @@ export default function App() {
                       <button className="btn btn-red" onClick={() => approveKyc(c, 'rejected')}>
                         <XCircle size={14} /> Reject
                       </button>
+                      <select
+                        className="input"
+                        style={{ width: 'auto', marginTop: 0, padding: '6px 10px', fontSize: 12 }}
+                        value={c.bgv_status || 'not_checked'}
+                        onChange={(e) => updateCaptainBgv(c.id, e.target.value)}
+                      >
+                        <option value="not_checked">Compliance: Pending</option>
+                        <option value="clear">Compliance: Clear</option>
+                        <option value="pcc_verified">Compliance: PCC Verified ✓</option>
+                        <option value="flagged">Compliance: Flag Issue</option>
+                      </select>
                       <select
                         className="input"
                         style={{ width: 'auto', marginTop: 0, padding: '6px 10px', fontSize: 12 }}
@@ -1542,6 +1709,358 @@ export default function App() {
                     </table>
                   </div>
                 )}
+              </div>
+            </>
+          );
+        })()}
+
+        {/* 4C. ONLINE PAYMENT TRANSACTIONS RECONCILIATION (PAYU / CASHFREE / RAZORPAY) */}
+        {tab === 'online_payments' && (() => {
+          const filtered = onlineTxs.filter((tx) => {
+            if (onlinePayFilter !== 'all' && tx.status !== onlinePayFilter) return false;
+            const q = onlinePaySearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              (tx.order_ref || '').toLowerCase().includes(q) ||
+              (tx.gateway || '').toLowerCase().includes(q) ||
+              (tx.purpose || '').toLowerCase().includes(q) ||
+              (tx.profiles?.phone || '').toLowerCase().includes(q) ||
+              (tx.profiles?.full_name || '').toLowerCase().includes(q) ||
+              (tx.captains?.captain_code || '').toLowerCase().includes(q)
+            );
+          });
+          return (
+            <div className="card">
+              <h3 style={{ marginBottom: 8, fontSize: 16 }}>
+                <CreditCard size={16} /> Online Gateway Transactions &amp; Live Sync ({filtered.length})
+              </h3>
+              <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 10 }}>
+                If a Passenger or Captain completed a PayU / Cashfree / Razorpay payment and it shows &quot;CREATED&quot;, click <strong>Check Gateway &amp; Sync</strong> to verify directly with PayU and credit their wallet immediately.
+              </p>
+              <SearchBar
+                value={onlinePaySearch}
+                onChange={setOnlinePaySearch}
+                placeholder="Search Order Ref (GT...), gateway, user name, mobile or Captain ID..."
+              />
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+                {[
+                  ['all', 'All'],
+                  ['created', 'Pending / Created'],
+                  ['paid', 'Paid / Settled'],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`btn ${onlinePayFilter === k ? 'btn-dark' : 'btn-outline'}`}
+                    onClick={() => setOnlinePayFilter(k)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Order Ref</th>
+                      <th>User / Role</th>
+                      <th>Purpose</th>
+                      <th>Gateway</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((tx) => (
+                      <tr key={tx.id}>
+                        <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                          {tx.created_at ? new Date(tx.created_at).toLocaleString() : '—'}
+                        </td>
+                        <td><strong>{tx.order_ref}</strong></td>
+                        <td>
+                          <strong>{tx.profiles?.full_name || 'User'}</strong>{' '}
+                          {tx.captains?.captain_code ? <span className="badge badge-yellow">{tx.captains.captain_code}</span> : null}
+                          <div style={{ fontSize: 11, color: '#6b7280' }}>{tx.profiles?.phone || ''}</div>
+                        </td>
+                        <td style={{ fontSize: 12 }}>{String(tx.purpose || '').replace(/_/g, ' ')}</td>
+                        <td><span className="badge badge-gray">{String(tx.gateway || '').toUpperCase()}</span></td>
+                        <td style={{ fontWeight: 900 }}>₹{tx.amount}</td>
+                        <td>
+                          <span className={`badge ${tx.status === 'paid' ? 'badge-green' : 'badge-yellow'}`}>
+                            {String(tx.status || '').toUpperCase()}
+                          </span>
+                        </td>
+                        <td>
+                          {tx.status !== 'paid' ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={verifyingOrderRef === tx.order_ref}
+                              onClick={() => verifyOnlineTxNow(tx.order_ref)}
+                            >
+                              {verifyingOrderRef === tx.order_ref ? 'Checking...' : 'Check Gateway & Sync'}
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: 11, color: '#16a34a', fontWeight: 700 }}>
+                              Synced {tx.gateway_payment_id ? `(${tx.gateway_payment_id})` : '✓'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 4D. STATE / DISTRICT / CITY / VILLAGE PERMISSIONS, GOVT BANS & EXPLORER */}
+        {tab === 'regions' && (() => {
+          const q = regionSearch.trim().toLowerCase();
+          const matchingRegions = serviceRegions.filter((r) => {
+            if (!q) return true;
+            return (
+              (r.state || '').toLowerCase().includes(q) ||
+              (r.district || '').toLowerCase().includes(q) ||
+              (r.city || '').toLowerCase().includes(q) ||
+              (r.village_area || '').toLowerCase().includes(q) ||
+              (r.pincode || '').toLowerCase().includes(q) ||
+              (r.ban_reason || '').toLowerCase().includes(q)
+            );
+          });
+          const matchingCaptains = captains.filter((c) => {
+            if (!q) return true;
+            return (
+              (c.state || '').toLowerCase().includes(q) ||
+              (c.district || '').toLowerCase().includes(q) ||
+              (c.city || '').toLowerCase().includes(q) ||
+              (c.village_area || '').toLowerCase().includes(q) ||
+              (c.pincode || '').toLowerCase().includes(q) ||
+              (c.captain_code || '').toLowerCase().includes(q) ||
+              (c.profiles?.full_name || '').toLowerCase().includes(q)
+            );
+          });
+          const matchingPassengers = profiles.filter((p) => {
+            if (p.role === 'admin') return false;
+            if (!q) return true;
+            return (
+              (p.state || '').toLowerCase().includes(q) ||
+              (p.district || '').toLowerCase().includes(q) ||
+              (p.city || '').toLowerCase().includes(q) ||
+              (p.village_area || '').toLowerCase().includes(q) ||
+              (p.pincode || '').toLowerCase().includes(q) ||
+              (p.full_name || '').toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <>
+              <div className="card">
+                <h3 style={{ marginBottom: 8, fontSize: 16 }}>
+                  <Globe size={16} /> Search Any State, District, City, Village or Pincode
+                </h3>
+                <SearchBar
+                  value={regionSearch}
+                  onChange={setRegionSearch}
+                  placeholder="Type Village (e.g. Faridapur), City (Auraiya), District, State (Uttar Pradesh) or Pincode..."
+                />
+                <div className="grid-4" style={{ marginBottom: 0 }}>
+                  <div className="card" style={{ marginBottom: 0, background: '#f8fafc' }}>
+                    <div style={{ fontSize: 11, color: '#6b7280', fontWeight: 700 }}>Configured Rules</div>
+                    <div className="kpi-value">{matchingRegions.length}</div>
+                  </div>
+                  <div className="card" style={{ marginBottom: 0, background: '#fef2f2' }}>
+                    <div style={{ fontSize: 11, color: '#dc2626', fontWeight: 700 }}>Restricted / Banned Zones</div>
+                    <div className="kpi-value" style={{ color: '#dc2626' }}>{matchingRegions.filter((r) => !r.is_allowed).length}</div>
+                  </div>
+                  <div className="card" style={{ marginBottom: 0, background: '#f0fdf4' }}>
+                    <div style={{ fontSize: 11, color: '#16a34a', fontWeight: 700 }}>Captains in Area</div>
+                    <div className="kpi-value" style={{ color: '#16a34a' }}>{matchingCaptains.length}</div>
+                  </div>
+                  <div className="card" style={{ marginBottom: 0, background: '#eff6ff' }}>
+                    <div style={{ fontSize: 11, color: '#2563eb', fontWeight: 700 }}>Users in Area</div>
+                    <div className="kpi-value" style={{ color: '#2563eb' }}>{matchingPassengers.length}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid-2">
+                <form className="card" onSubmit={addServiceRegionRule}>
+                  <h3 style={{ marginBottom: 10, fontSize: 15 }}>Add State / City / Village App Permission or Ban</h3>
+                  <div className="grid-2">
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>Region Level</label>
+                      <select className="input" value={regLevel} onChange={(e) => setRegLevel(e.target.value)}>
+                        <option value="village">Village / Town / Area</option>
+                        <option value="city">City</option>
+                        <option value="district">District</option>
+                        <option value="state">State</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>App Permission Status</label>
+                      <select
+                        className="input"
+                        value={regAllowed ? 'allow' : 'ban'}
+                        onChange={(e) => setRegAllowed(e.target.value === 'allow')}
+                      >
+                        <option value="ban">RESTRICTED / BANNED (Block Rides &amp; Duty)</option>
+                        <option value="allow">ALLOWED / PERMITTED</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>State</label>
+                      <input className="input" placeholder="e.g. Uttar Pradesh" value={regState} onChange={(e) => setRegState(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>District</label>
+                      <input className="input" placeholder="e.g. Kanpur Dehat" value={regDistrict} onChange={(e) => setRegDistrict(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>City / Tehsil</label>
+                      <input className="input" placeholder="e.g. Sikandra / Auraiya" value={regCity} onChange={(e) => setRegCity(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>Village / Area Name</label>
+                      <input className="input" placeholder="e.g. Faridapur / Kasolar" value={regVillage} onChange={(e) => setRegVillage(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>Pincode (Optional)</label>
+                      <input className="input" placeholder="e.g. 209715" value={regPincode} onChange={(e) => setRegPincode(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>GPS Radius (km, Optional)</label>
+                      <input type="number" step="0.5" className="input" value={regRadius} onChange={(e) => setRegRadius(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>Optional Center Lat</label>
+                      <input className="input" placeholder="26.4650" value={regLat} onChange={(e) => setRegLat(e.target.value)} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>Optional Center Lng</label>
+                      <input className="input" placeholder="79.5150" value={regLng} onChange={(e) => setRegLng(e.target.value)} />
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    <label style={{ fontSize: 11, fontWeight: 700 }}>Optionally Block Specific Vehicles Only (or leave unchecked to block ALL when Banned)</label>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+                      {['bike', 'e_rickshaw', 'auto', 'cab'].map((v) => (
+                        <label key={v} style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <input
+                            type="checkbox"
+                            checked={regBlockedVehs.includes(v)}
+                            onChange={(e) => {
+                              if (e.target.checked) setRegBlockedVehs([...regBlockedVehs, v]);
+                              else setRegBlockedVehs(regBlockedVehs.filter((x) => x !== v));
+                            }}
+                          />
+                          {v.toUpperCase()}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ height: 8 }} />
+                  <label style={{ fontSize: 11, fontWeight: 700 }}>Ban / Notice Message (Shown to Passenger &amp; Captain App)</label>
+                  <input
+                    className="input"
+                    placeholder="e.g. Service temporarily paused due to local Govt / RTO order."
+                    value={regBanReason}
+                    onChange={(e) => setRegBanReason(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-primary" style={{ marginTop: 12 }}>
+                    Save Region Permission / Ban Rule
+                  </button>
+                </form>
+
+                <div className="card">
+                  <h3 style={{ marginBottom: 10, fontSize: 15 }}>Active Area Permissions &amp; Govt Restrictions ({matchingRegions.length})</h3>
+                  {matchingRegions.length === 0 ? (
+                    <p style={{ fontSize: 12, color: '#6b7280' }}>No restriction rules configured yet. All regions are currently permitted.</p>
+                  ) : (
+                    matchingRegions.map((r) => (
+                      <div key={r.id} style={{ padding: '10px 0', borderBottom: '1px solid #e5e7eb' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <div>
+                            <span className={`badge ${r.is_allowed ? 'badge-green' : 'badge-red'}`}>
+                              {r.is_allowed ? 'PERMITTED' : 'BANNED / RESTRICTED'}
+                            </span>{' '}
+                            <span className="badge badge-gray">{String(r.region_level || 'city').toUpperCase()}</span>{' '}
+                            <strong>{[r.village_area, r.city, r.district, r.state].filter(Boolean).join(', ')}</strong>
+                            {r.pincode ? ` (${r.pincode})` : ''}
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button type="button" className={`btn ${r.is_allowed ? 'btn-red' : 'btn-green'}`} onClick={() => toggleServiceRegionAllowed(r)}>
+                              {r.is_allowed ? 'Ban Area' : 'Allow Area'}
+                            </button>
+                            <button type="button" className="btn btn-outline" onClick={() => deleteServiceRegionRule(r.id)}>
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                        {!r.is_allowed && r.ban_reason && (
+                          <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4 }}>{r.ban_reason}</div>
+                        )}
+                        {Array.isArray(r.blocked_vehicles) && r.blocked_vehicles.length > 0 && (
+                          <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>
+                            Restricted Vehicles: <strong>{r.blocked_vehicles.join(', ').toUpperCase()}</strong>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginBottom: 8, fontSize: 15 }}>
+                  Captains &amp; Users in Matching Village / City / State ({matchingCaptains.length} Captains • {matchingPassengers.length} Users)
+                </h3>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Role / ID</th>
+                        <th>Name &amp; Mobile</th>
+                        <th>Village / City / District / State</th>
+                        <th>Vehicle / Duty</th>
+                        <th>Status / Wallet</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {matchingCaptains.slice(0, 80).map((c) => (
+                        <tr key={`cap-${c.id}`}>
+                          <td><span className="badge badge-yellow">{c.captain_code}</span> CAPTAIN</td>
+                          <td>
+                            <strong>{c.profiles?.full_name || 'Captain'}</strong>
+                            <div style={{ fontSize: 11, color: '#6b7280' }}>{c.profiles?.phone || '-'}</div>
+                          </td>
+                          <td style={{ fontSize: 12 }}>
+                            {[c.village_area, c.city, c.district, c.state, c.pincode].filter(Boolean).join(', ') || '—'}
+                          </td>
+                          <td style={{ fontSize: 12 }}>{c.vehicle_category} • {c.duty_status}</td>
+                          <td style={{ fontWeight: 700 }}>{c.kyc_status} • ₹{c.prepaid_wallet}</td>
+                        </tr>
+                      ))}
+                      {matchingPassengers.slice(0, 60).map((p) => (
+                        <tr key={`usr-${p.id}`}>
+                          <td><span className="badge badge-gray">USER</span></td>
+                          <td>
+                            <strong>{p.full_name || 'Passenger'}</strong>
+                            <div style={{ fontSize: 11, color: '#6b7280' }}>{p.phone || '-'}</div>
+                          </td>
+                          <td style={{ fontSize: 12 }}>
+                            {[p.village_area, p.city, p.district, p.state, p.pincode].filter(Boolean).join(', ') || '—'}
+                          </td>
+                          <td style={{ fontSize: 12 }}>Passenger</td>
+                          <td style={{ fontWeight: 700 }}>₹{p.wallet_balance || 0}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </>
           );
