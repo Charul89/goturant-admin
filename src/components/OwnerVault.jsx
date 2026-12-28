@@ -556,11 +556,11 @@ export function OwnerVault({
                 type="number"
                 className="input"
                 min="0"
-                value={settingsForm.captain_credit_limit ?? 200}
+                value={settingsForm.captain_credit_limit ?? 100}
                 onChange={(e) => updateField('captain_credit_limit', Math.max(0, Number(e.target.value) || 0))}
               />
               <small style={{ color: '#6b7280', fontSize: 11 }}>
-                Captains can go ON DUTY from ₹0 down to -₹{settingsForm.captain_credit_limit ?? 200} (blocked past limit until recharged).
+                Captains can go ON DUTY from ₹0 down to -₹{settingsForm.captain_credit_limit ?? 100} (blocked past limit until recharged).
               </small>
 
               <div style={{ height: 8 }} />
@@ -1012,18 +1012,18 @@ export function OwnerVault({
                   onClick={() =>
                     setSettingsForm((prev) => ({
                       ...prev,
-                      passenger_latest_version: '2.0.3',
-                      passenger_min_version_code: 5,
+                      passenger_latest_version: '2.0.18',
+                      passenger_min_version_code: 20,
                       passenger_apk_url:
-                        'https://github.com/Charul89/goturant-passenger/releases/download/v2.0.3/goturant-passenger-2.0.3.apk',
-                      captain_latest_version: '2.0.3',
-                      captain_min_version_code: 5,
+                        'https://github.com/Charul89/goturant-passenger/releases/download/v2.0.18/goturant-passenger-2.0.18.apk',
+                      captain_latest_version: '2.0.16',
+                      captain_min_version_code: 18,
                       captain_apk_url:
-                        'https://github.com/Charul89/goturant-captain/releases/download/v2.0.3/goturant-captain-2.0.3.apk',
+                        'https://github.com/Charul89/goturant-captain/releases/download/v2.0.16/goturant-captain-2.0.16.apk',
                     }))
                   }
                 >
-                  Fill V7 APK Links (2.0.3+5)
+                  Reset Latest APK Links (2.0.18 / 2.0.16)
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>

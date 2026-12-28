@@ -851,7 +851,7 @@ export default function App() {
         : 0,
       captain_credit_limit: Number.isFinite(Number(settingsForm.captain_credit_limit))
         ? Math.max(0, Number(settingsForm.captain_credit_limit))
-        : 200,
+        : 100,
       referral_required_rides: Math.max(1, Number(settingsForm.referral_required_rides) || 1),
       referral_bonus_amount: Number(settingsForm.referral_bonus_amount) || 0,
       captain_referral_bonus: Number(settingsForm.captain_referral_bonus) || 0,
@@ -866,11 +866,11 @@ export default function App() {
       cancel_fee_enabled: Boolean(settingsForm.cancel_fee_enabled),
       cancel_fee_amount: Math.max(0, Number(settingsForm.cancel_fee_amount ?? 15)),
       cancel_captain_share_percent: Math.min(100, Math.max(0, Number(settingsForm.cancel_captain_share_percent ?? 50))),
-      passenger_latest_version: String(settingsForm.passenger_latest_version || '2.0.3').trim(),
-      passenger_min_version_code: Math.max(1, Number(settingsForm.passenger_min_version_code) || 5),
+      passenger_latest_version: String(settingsForm.passenger_latest_version || '2.0.18').trim(),
+      passenger_min_version_code: Math.max(1, Number(settingsForm.passenger_min_version_code) || 20),
       passenger_apk_url: String(settingsForm.passenger_apk_url || '').trim(),
-      captain_latest_version: String(settingsForm.captain_latest_version || '2.0.3').trim(),
-      captain_min_version_code: Math.max(1, Number(settingsForm.captain_min_version_code) || 5),
+      captain_latest_version: String(settingsForm.captain_latest_version || '2.0.16').trim(),
+      captain_min_version_code: Math.max(1, Number(settingsForm.captain_min_version_code) || 18),
       captain_apk_url: String(settingsForm.captain_apk_url || '').trim(),
       updated_at: new Date().toISOString(),
     };
@@ -1896,7 +1896,7 @@ export default function App() {
 
         {/* 4B. DEDICATED COMMISSION & CAPTAIN WALLET LEDGER */}
         {tab === 'wallet_ledger' && (() => {
-          const creditLimitVal = Number(settingsForm.captain_credit_limit ?? 200);
+          const creditLimitVal = Number(settingsForm.captain_credit_limit ?? 100);
           const negCaptains = captains.filter((c) => Number(c.prepaid_wallet ?? 0) < 0);
           const overLimitCaptains = captains.filter((c) => Number(c.prepaid_wallet ?? 0) < -creditLimitVal);
           const totalCommissionDeducted = walletLedger
