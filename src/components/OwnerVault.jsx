@@ -1012,18 +1012,18 @@ export function OwnerVault({
                   onClick={() =>
                     setSettingsForm((prev) => ({
                       ...prev,
-                      passenger_latest_version: '2.0.18',
-                      passenger_min_version_code: 20,
+                      passenger_latest_version: '2.0.20',
+                      passenger_min_version_code: 22,
                       passenger_apk_url:
-                        'https://github.com/Charul89/goturant-passenger/releases/download/v2.0.18/goturant-passenger-2.0.18.apk',
-                      captain_latest_version: '2.0.16',
-                      captain_min_version_code: 18,
+                        'https://github.com/Charul89/goturant-passenger/releases/download/v2.0.20/goturant-passenger-2.0.20.apk',
+                      captain_latest_version: '2.0.18',
+                      captain_min_version_code: 20,
                       captain_apk_url:
-                        'https://github.com/Charul89/goturant-captain/releases/download/v2.0.16/goturant-captain-2.0.16.apk',
+                        'https://github.com/Charul89/goturant-captain/releases/download/v2.0.18/goturant-captain-2.0.18.apk',
                     }))
                   }
                 >
-                  Reset Latest APK Links (2.0.18 / 2.0.16)
+                  Reset Latest APK Links (2.0.20 / 2.0.18)
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
